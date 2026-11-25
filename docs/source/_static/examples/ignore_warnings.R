@@ -204,16 +204,24 @@ ignore_warnings <- function(project, codes, protocol = NULL, dry_run = TRUE, sub
     records <- list_collect_records(project, protocol)
     ok_ids <- vapply(Filter(function(r) identical(record_status(r), "ok"), records), function(r) r$id, "")
     n_submitted <- 0L
+    n_refreshed <- 0L
     if (length(ok_ids) > 0) {
       message(sprintf("  Submitting %d valid records (~%d s)...", length(ok_ids), length(ok_ids)))
       for (id in ok_ids) {
-        if (identical(submit_id(project, id), "ok")) n_submitted <- n_submitted + 1L
+        status <- submit_id(project, id)
+        if (identical(status, "ok")) {
+          n_submitted <- n_submitted + 1L
+        } else if (identical(status, "warning")) {
+          # Submitting validated the record again and found a new warning; the next pass
+          # may ignore it if its code is in `codes`.
+          n_refreshed <- n_refreshed + 1L
+        }
       }
     }
     totals["submitted"] <- totals["submitted"] + n_submitted
     message(sprintf("  Submitted %d of %d.", n_submitted, length(ok_ids)))
 
-    if (length(changed) == 0 && n_submitted == 0) break
+    if (length(changed) == 0 && n_submitted == 0 && n_refreshed == 0) break
   }
 
   records <- list_collect_records(project, protocol)
