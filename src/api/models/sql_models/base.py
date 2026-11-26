@@ -4,12 +4,10 @@ from django.contrib.gis.db import models
 from django.utils.translation import gettext_lazy as _
 
 from api.models import (
-    BLEACHING_BLEACHED_KEY,
     BLEACHING_CATEGORIES,
     BLEACHING_CATEGORY_HARD_CORAL,
     BLEACHING_CATEGORY_SOFT_CORAL,
     BLEACHING_STATUS_CHOICES,
-    BLEACHING_STATUS_NORMAL,
     Project,
 )
 
@@ -70,8 +68,7 @@ def bleaching_su_sql(obs_table, weight, su_key=("pseudosu_id",)):
     bleaching_totals AS (
         SELECT {key},
         coral_type,
-        SUM(weight) AS total_weight,
-        COALESCE(SUM(weight) FILTER (WHERE bleaching_status > 0), 0) AS bleached_weight
+        SUM(weight) AS total_weight
         FROM bleaching_obs
         GROUP BY {key}, coral_type
     ),
@@ -92,8 +89,7 @@ def bleaching_su_sql(obs_table, weight, su_key=("pseudosu_id",)):
             SELECT {bt_key},
             bt.coral_type,
             bt.total_weight,
-            jsonb_build_object('{BLEACHING_BLEACHED_KEY}', ROUND(100.0 * bt.bleached_weight / NULLIF(bt.total_weight, 0), 2))
-            || jsonb_object_agg(
+            jsonb_object_agg(
                 bs.name,
                 ROUND(100.0 * COALESCE(bsw.status_weight, 0) / NULLIF(bt.total_weight, 0), 2)
             ) AS percents,
@@ -105,7 +101,7 @@ def bleaching_su_sql(obs_table, weight, su_key=("pseudosu_id",)):
                 bt.coral_type = bsw.coral_type AND
                 bs.val = bsw.bleaching_status
             )
-            GROUP BY {bt_key}, bt.coral_type, bt.bleached_weight, bt.total_weight
+            GROUP BY {bt_key}, bt.coral_type, bt.total_weight
         ) coral_percents
         GROUP BY {cp_key}
     )
@@ -127,10 +123,7 @@ def bleaching_se_sql(su_table, amount, cte_name="se_bleaching"):
     - bleaching_{hard,soft}_coral_sample_unit_count: SUs that contributed coral of that type
     - bleaching_{hard,soft}_coral_{amount}: summed coral amount with a status
     - percent_bleached_{hard,soft}_coral: pooled share of each status, i.e. the summed coral amount
-      per status over the summed coral amount, from the SUs' `bleaching_status_amounts`, plus the
-      pooled `bleached` share (every status other than normal).
-    - percent_bleached_{hard,soft}_coral_sd: sample standard deviation of the SUs' `bleached`
-      percent, over the SUs with coral of that type. Null when fewer than 2 SUs have it.
+      per status over the summed coral amount, from the SUs' `bleaching_status_amounts`.
     Totals and percents are null when no SU has coral of that type with a status.
     Pass a distinct `cte_name` to use this more than once in the same query.
     """
@@ -138,26 +131,14 @@ def bleaching_se_sql(su_table, amount, cte_name="se_bleaching"):
         ("hard", BLEACHING_CATEGORY_HARD_CORAL),
         ("soft", BLEACHING_CATEGORY_SOFT_CORAL),
     )
-    normal_key = dict(BLEACHING_STATUS_CHOICES)[BLEACHING_STATUS_NORMAL]
     status_aggs = ",\n        ".join(
         f"""SUM(amount_pooled) FILTER (WHERE coral_type = '{category}') :: integer AS bleaching_{key}_coral_{amount},
-        jsonb_build_object(
-            '{BLEACHING_BLEACHED_KEY}',
-            ROUND(
-                100.0 * SUM(amount_pooled) FILTER (WHERE coral_type = '{category}' AND key <> '{normal_key}')
-                / NULLIF(SUM(amount_pooled) FILTER (WHERE coral_type = '{category}'), 0),
-                2
-            )
-        )
-        || jsonb_object_agg(key, ROUND(percent_pooled :: numeric, 2)) FILTER (WHERE coral_type = '{category}')
+        jsonb_object_agg(key, ROUND(percent_pooled :: numeric, 2)) FILTER (WHERE coral_type = '{category}')
         AS percent_bleached_{key}_coral"""
         for key, category in coral_types
     )
     su_aggs = ",\n            ".join(
-        f"""COUNT(bleaching_{key}_coral_{amount}) AS bleaching_{key}_coral_sample_unit_count,
-            ROUND(
-                STDDEV((percent_bleached_{key}_coral->>'{BLEACHING_BLEACHED_KEY}') :: numeric), 2
-            ) AS percent_bleached_{key}_coral_sd"""
+        f"COUNT(bleaching_{key}_coral_{amount}) AS bleaching_{key}_coral_sample_unit_count"
         for key, _ in coral_types
     )
     return f"""

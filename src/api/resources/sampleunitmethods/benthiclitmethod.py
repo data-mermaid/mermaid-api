@@ -423,8 +423,6 @@ class BenthicLITMethodSESerializer(BaseSUViewAPISerializer):
                 "bleaching_soft_coral_length",
                 "percent_bleached_hard_coral",
                 "percent_bleached_soft_coral",
-                "percent_bleached_hard_coral_sd",
-                "percent_bleached_soft_coral_sd",
             ]
         )
 
@@ -494,12 +492,6 @@ class BenthicLITMethodSECSVSerializer(ReportSerializer):
             "percent_bleached_soft_coral",
             "Percent bleached soft coral",
             to_bleaching_percents,
-        ),
-        ReportField(
-            "percent_bleached_hard_coral_sd", "Percent bleached hard coral standard deviation"
-        ),
-        ReportField(
-            "percent_bleached_soft_coral_sd", "Percent bleached soft coral standard deviation"
         ),
         ReportField("site_notes", "Site notes"),
         ReportField("management_notes", "Management notes"),

@@ -7,7 +7,6 @@ def test_to_bleaching_percents_orders_keys_by_status_val():
     value = {
         "pale": 10.0,
         "normal": 50.0,
-        "bleached": 50.0,
         "fully_bleached": 20.0,
         "partially_bleached": 15.0,
         "recent_bleaching_mortality": 5.0,
@@ -16,7 +15,6 @@ def test_to_bleaching_percents_orders_keys_by_status_val():
     result = to_bleaching_percents(value, None, None, None)
 
     assert list(result) == [
-        "bleached",
         "normal",
         "pale",
         "partially_bleached",
@@ -26,18 +24,23 @@ def test_to_bleaching_percents_orders_keys_by_status_val():
     assert result["normal"] == 50.0
 
 
+def test_to_bleaching_percents_drops_bleached_key():
+    result = to_bleaching_percents({"normal": 50.0, "bleached": 50.0}, None, None, None)
+
+    assert "bleached" not in result
+
+
 def test_to_bleaching_percents_none():
     assert to_bleaching_percents(None, None, None, None) is None
 
 
 def test_bleaching_percents_csv_column_order():
-    value = to_bleaching_percents({"pale": 1, "normal": 2, "bleached": 3}, None, None, None)
+    value = to_bleaching_percents({"pale": 1, "normal": 2}, None, None, None)
     headers = _flatten_json_columns(
         [["percent_bleached_hard_coral"], {"percent_bleached_hard_coral": value}]
     )[0]
 
     assert headers == [
-        "percent_bleached_hard_coral_bleached",
         "percent_bleached_hard_coral_normal",
         "percent_bleached_hard_coral_pale",
         "percent_bleached_hard_coral_partially_bleached",

@@ -67,7 +67,7 @@ def test_benthicpit_su_bleaching(
 
     assert su1["bleaching_hard_coral_points"] == 1
     assert su1["percent_bleached_hard_coral"]["pale"] == 100.0
-    assert su1["percent_bleached_hard_coral"]["bleached"] == 100.0
+    assert "bleached" not in su1["percent_bleached_hard_coral"]
     assert su1["bleaching_soft_coral_points"] is None
     assert "bleaching_hard_coral" not in su1
     assert su1["percent_bleached_soft_coral"] is None
@@ -112,10 +112,9 @@ def test_benthicpit_se_bleaching_pooled(db_setup, api_client1, pit_bleaching):
     hard = se["percent_bleached_hard_coral"]
     assert hard["pale"] == 33.33
     assert hard["normal"] == 66.67
-    # Pooled: 1 of 3 points not normal
-    assert hard["bleached"] == 33.33
-    # SD of the SU bleached percents [100, 0]
-    assert se["percent_bleached_hard_coral_sd"] == 70.71
-    assert se["percent_bleached_soft_coral_sd"] is None
+    assert "bleached" not in hard
+    # SD of the SU bleached percent is not reported
+    assert "percent_bleached_hard_coral_sd" not in se
+    assert "percent_bleached_soft_coral_sd" not in se
     assert se["percent_bleached_soft_coral"] is None
     assert "percent_bleached_hard_coral_avg" not in se
