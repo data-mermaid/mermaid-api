@@ -1,10 +1,14 @@
 from django.db import connection
 
-from ....models import BLEACHING_CATEGORIES, BLEACHING_STATUS_CHOICES
+from ....models import (
+    BLEACHING_CATEGORIES,
+    BLEACHING_STATUS_CHOICES,
+    include_bleaching_value,
+)
 from ..utils import valid_id
 from .base import ERROR, OK, WARN, BaseValidator, validator_result
 
-# Collect sends ints, ingest sends the choice key as a string
+# Collect and ingest send ints; compare as strings so older records holding "1" still validate
 BLEACHING_STATUS_VALUES = {str(val) for val, _ in BLEACHING_STATUS_CHOICES}
 
 
@@ -19,7 +23,7 @@ class BaseBleachingStatusValidator(BaseValidator):
         super().__init__(**kwargs)
 
     def _include_bleaching(self, collect_record):
-        return self.get_value(collect_record, self.include_bleaching_path) is True
+        return include_bleaching_value(self.get_value(collect_record, self.include_bleaching_path))
 
     def _get_observations(self, collect_record):
         return self.get_value(collect_record, self.observations_path) or []

@@ -8,14 +8,19 @@ from api.models import (
     BLEACHING_CATEGORY_HARD_CORAL,
     BLEACHING_CATEGORY_SOFT_CORAL,
     BLEACHING_STATUS_CHOICES,
+    BLEACHING_STATUS_KEYS,
     Project,
 )
 
 project_where = """project.id = '%(project_id)s'::uuid"""
 
-# Inline bleaching status lookup with (val, name) columns, built from BLEACHING_STATUS_CHOICES
-bleaching_status_sql = "(VALUES {}) AS bs(val, name)".format(
-    ", ".join(f"({val}, '{name}')" for val, name in BLEACHING_STATUS_CHOICES)
+# Inline bleaching status lookup with (val, key, name) columns: key is the data key used in
+# SU/SE jsonb objects, name is the display label used in obs output
+_bleaching_status_labels = dict(BLEACHING_STATUS_CHOICES)
+bleaching_status_sql = "(VALUES {}) AS bs(val, key, name)".format(
+    ", ".join(
+        f"({val}, '{key}', '{_bleaching_status_labels[val]}')" for val, key in BLEACHING_STATUS_KEYS
+    )
 )
 bleaching_categories_sql = ", ".join(f"'{name}'" for name in BLEACHING_CATEGORIES)
 
@@ -90,10 +95,10 @@ def bleaching_su_sql(obs_table, weight, su_key=("pseudosu_id",)):
             bt.coral_type,
             bt.total_weight,
             jsonb_object_agg(
-                bs.name,
+                bs.key,
                 ROUND(100.0 * COALESCE(bsw.status_weight, 0) / NULLIF(bt.total_weight, 0), 2)
             ) AS percents,
-            jsonb_object_agg(bs.name, COALESCE(bsw.status_weight, 0)) AS status_amounts
+            jsonb_object_agg(bs.key, COALESCE(bsw.status_weight, 0)) AS status_amounts
             FROM bleaching_totals bt
             CROSS JOIN {bleaching_status_sql}
             LEFT JOIN bleaching_status_weights bsw ON (

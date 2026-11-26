@@ -38,7 +38,8 @@ INCLUDE_BLEACHING_CHOICES = [(True, "Yes"), (False, "No")]
 
 
 def bleaching_status_choices():
-    return [(str(val), name) for val, name in BLEACHING_STATUS_CHOICES]
+    # int keys so ingested records store the same int status as Collect and /choices/
+    return list(BLEACHING_STATUS_CHOICES)
 
 
 def current_choices():

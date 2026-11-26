@@ -35,21 +35,30 @@ class GithubAccessStack(Stack):
                         # dedicated roles; every other mermaid-* repo touches no AWS.
                         # Keep this list in sync when a repo starts/stops deploying here.
                         #
-                        # Each ":*" allows any ref/PR of that repo, so pr.yml (which today
-                        # assumes this role) keeps working. This is not a fork-PR boundary:
-                        # a fork PR gets subject "repo:<owner>/<repo>:pull_request", which
-                        # matches; GitHub's fork-PR limits (no secrets, read-only token by
-                        # default) are what stop a fork from assuming this role.
-                        #
-                        # Phase 2 (follow-up, AFTER the read-only role below is deployed):
-                        # pin these to ":environment:dev"/":environment:prod" and point
-                        # pr.yml at github-pr-readonly-role, so PRs can no longer assume the
-                        # admin role. Doing both now would break PR CI, because the
-                        # read-only role does not exist until this stack is deployed.
+                        # Phase 2 (card 2261): each subject is pinned to the deploy job's
+                        # actual OIDC `sub`, so a PR (subject "...:pull_request") can no
+                        # longer assume this AdministratorAccess role — PR CI uses
+                        # github-pr-readonly-role instead. The subject differs per repo
+                        # because of how each deploy job is configured:
+                        #   - mermaid-api / mermaid-webapp set a GitHub `environment:` on the
+                        #     deploy job, so the subject is "...:environment:<env>".
+                        #     (webapp's prod environment is named "production", not "prod".)
+                        #   - mermaid-dash-v2's deploy job sets no GitHub environment (its
+                        #     `environment` input is only a vite/name string), so the subject
+                        #     is "...:ref:<git ref>": develop for dev, a v*.*.* tag for prod.
+                        # Update a repo's entry here if it changes how its deploy job runs.
                         "token.actions.githubusercontent.com:sub": [
-                            "repo:data-mermaid/mermaid-api:*",
-                            "repo:data-mermaid/mermaid-webapp:*",
-                            "repo:data-mermaid/mermaid-dash-v2:*",
+                            "repo:data-mermaid/mermaid-api:environment:dev",
+                            "repo:data-mermaid/mermaid-api:environment:prod",
+                            "repo:data-mermaid/mermaid-webapp:environment:dev",
+                            # webapp's prod GitHub environment is named "Production"; the
+                            # workflow references it as "production". Allow both casings so
+                            # the prod deploy can assume this role regardless of which the
+                            # OIDC `sub` uses (StringLike is case-sensitive).
+                            "repo:data-mermaid/mermaid-webapp:environment:production",
+                            "repo:data-mermaid/mermaid-webapp:environment:Production",
+                            "repo:data-mermaid/mermaid-dash-v2:ref:refs/heads/develop",
+                            "repo:data-mermaid/mermaid-dash-v2:ref:refs/tags/v*",
                         ]
                     },
                 },
@@ -67,9 +76,18 @@ class GithubAccessStack(Stack):
             iam.ManagedPolicy.from_aws_managed_policy_name("AdministratorAccess")
         )
 
-        # Read-only role for PR CI (pr.yml `cdk synth`/`cdk diff`), created now so a
-        # phase-2 change can point pr.yml at it and pin the admin role away from PRs. Only
-        # ReadOnlyAccess; trusted for the pull_request context.
+        # Read-only role for PR CI (pr.yml `cdk synth`/`cdk diff --method=template`), so PRs
+        # never assume the AdministratorAccess role above. Trusted for the pull_request
+        # context of every repo that runs this CI (mermaid-api, mermaid-webapp,
+        # mermaid-dash-v2 — same allowlist as the admin role). Permissions are a custom
+        # least-privilege policy, NOT the AWS managed ReadOnlyAccess (which would also grant
+        # s3:Get* on the DB-backup buckets, lambda:GetFunction env vars, ssm:GetParameter
+        # SecureStrings, and logs:GetLogEvents to any PR in these repos).
+        #
+        # NOTE: mermaid-webapp's PR job currently runs in `environment: dev`, so its subject
+        # is ":environment:dev", not ":pull_request" — it will only match this role once that
+        # `environment:` is removed from its pr.yml (card 2277, phase-2 step 2). Listing it
+        # here now is harmless.
         self.github_pr_read_role = iam.Role(
             self,
             "GithubPrReadRole",
@@ -81,16 +99,44 @@ class GithubAccessStack(Stack):
                         "token.actions.githubusercontent.com:aud": "sts.amazonaws.com"
                     },
                     "StringLike": {
-                        "token.actions.githubusercontent.com:sub": (
-                            "repo:data-mermaid/mermaid-api:pull_request"
-                        )
+                        "token.actions.githubusercontent.com:sub": [
+                            "repo:data-mermaid/mermaid-api:pull_request",
+                            "repo:data-mermaid/mermaid-webapp:pull_request",
+                            "repo:data-mermaid/mermaid-dash-v2:pull_request",
+                        ]
                     },
                 },
             ),
             max_session_duration=Duration.hours(1),
         )
-        self.github_pr_read_role.add_managed_policy(
-            iam.ManagedPolicy.from_aws_managed_policy_name("ReadOnlyAccess")
+        # Exactly what `cdk diff --method=template` needs: read deployed templates/stacks
+        # and the CDK bootstrap version parameter. No change-set creation, no bootstrap
+        # deploy-role assumption, no data-plane reads. CloudFormation read actions are not
+        # resource-scopable across all stacks, so they use Resource "*".
+        self.github_pr_read_role.attach_inline_policy(
+            iam.Policy(
+                self,
+                "GithubPrReadPolicy",
+                statements=[
+                    iam.PolicyStatement(
+                        effect=iam.Effect.ALLOW,
+                        actions=[
+                            "cloudformation:Describe*",
+                            "cloudformation:GetTemplate",
+                            "cloudformation:GetTemplateSummary",
+                            "cloudformation:List*",
+                        ],
+                        resources=["*"],
+                    ),
+                    iam.PolicyStatement(
+                        effect=iam.Effect.ALLOW,
+                        actions=["ssm:GetParameter", "ssm:GetParameters"],
+                        resources=[
+                            f"arn:aws:ssm:{self.region}:{self.account}:parameter/cdk-bootstrap/*"
+                        ],
+                    ),
+                ],
+            )
         )
 
         self.inference_image_push_role = self._create_inference_image_push_role(
@@ -131,9 +177,7 @@ class GithubAccessStack(Stack):
             max_session_duration=Duration.hours(1),
         )
 
-        repo_arn = (
-            f"arn:aws:ecr:{self.region}:{self.account}:" "repository/mermaid-inference-pyspacer"
-        )
+        repo_arn = f"arn:aws:ecr:{self.region}:{self.account}:repository/mermaid-inference-pyspacer"
         role.attach_inline_policy(
             iam.Policy(
                 self,

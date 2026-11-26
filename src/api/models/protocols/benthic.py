@@ -177,19 +177,45 @@ BLEACHING_STATUS_PALE = 1
 BLEACHING_STATUS_PARTIALLY_BLEACHED = 2
 BLEACHING_STATUS_FULLY_BLEACHED = 3
 BLEACHING_STATUS_RECENT_MORTALITY = 4
-BLEACHING_STATUS_CHOICES = (
+# Data keys: SU/SE percent and amount object keys, and the CSV column suffixes built from them
+BLEACHING_STATUS_KEYS = (
     (BLEACHING_STATUS_NORMAL, "normal"),
     (BLEACHING_STATUS_PALE, "pale"),
     (BLEACHING_STATUS_PARTIALLY_BLEACHED, "partially_bleached"),
     (BLEACHING_STATUS_FULLY_BLEACHED, "fully_bleached"),
     (BLEACHING_STATUS_RECENT_MORTALITY, "recent_bleaching_mortality"),
 )
+# Display labels: model field choices, /choices/ bleachingstatuses, ingest values and obs output
+BLEACHING_STATUS_CHOICES = (
+    (BLEACHING_STATUS_NORMAL, "Normal"),
+    (BLEACHING_STATUS_PALE, "Pale"),
+    (BLEACHING_STATUS_PARTIALLY_BLEACHED, "Partially bleached"),
+    (BLEACHING_STATUS_FULLY_BLEACHED, "Fully bleached"),
+    (BLEACHING_STATUS_RECENT_MORTALITY, "Recent bleaching mortality"),
+)
 # Tabular order of SU and SE percent_bleached_* keys: statuses by val
-BLEACHING_PERCENT_KEYS = tuple(name for _, name in BLEACHING_STATUS_CHOICES)
+BLEACHING_PERCENT_KEYS = tuple(key for _, key in BLEACHING_STATUS_KEYS)
+
+_INCLUDE_BLEACHING_TRUE_STRINGS = {"true", "yes", "1"}
+
+
+def include_bleaching_value(value):
+    """
+    A collect record's include_bleaching as a bool. True, 1 and "true"/"yes"/"1" (any case) are
+    true; anything else, including a missing value, is false. The validator and the writer both
+    use this so they can't disagree.
+    """
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, int):
+        return value == 1
+    if isinstance(value, str):
+        return value.strip().lower() in _INCLUDE_BLEACHING_TRUE_STRINGS
+    return False
 
 
 BLEACHING_STATUS_CHOICES_UPDATED_ON = datetime.datetime(
-    2026, 11, 25, 0, 0, 0, 0, tzinfo=datetime.UTC
+    2026, 11, 26, 1, 0, 0, 0, tzinfo=datetime.UTC
 )
 
 

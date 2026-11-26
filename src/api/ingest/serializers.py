@@ -186,21 +186,22 @@ class CollectRecordCSVListSerializer(ListSerializer):
 
     @classmethod
     def create_key(cls, record, keys, delimiter="__"):
-        hash = []
-        for k in sorted(keys):
-            v = utils.get_value(record, k, delimiter=delimiter)
-            if isinstance(v, list):
-                if isinstance(v[0], dict):
-                    dictkeys = [cls.create_key(skey, skey.keys()) for skey in v]
-                    v = ",".join(sorted(dictkeys))
-                else:
-                    v = ",".join([str(s) for s in sorted(v)])
-            elif isinstance(v, dict):
-                v = ",".join([str(v[i]) for i in sorted(v)])
-            else:
-                v = str(v)
-            hash.append(v)
-        return "::".join(hash)
+        return "::".join(
+            cls._key_value(utils.get_value(record, k, delimiter=delimiter)) for k in sorted(keys)
+        )
+
+    @classmethod
+    def _key_value(cls, v):
+        # Order-independent, so rows with the same list values in a different order
+        # (e.g. observers) get the same key
+        if isinstance(v, list):
+            if v and isinstance(v[0], dict):
+                dictkeys = [cls.create_key(skey, skey.keys()) for skey in v]
+                return ",".join(sorted(dictkeys))
+            return ",".join([str(s) for s in sorted(v)])
+        if isinstance(v, dict):
+            return ",".join([str(v[i]) for i in sorted(v)])
+        return str(v)
 
     def get_group_by_fields(self):
         group_fields = []
@@ -287,12 +288,14 @@ class IncludeBleachingCSVListSerializer(CollectRecordCSVListSerializer):
     def to_internal_value(self, data):
         rows = super().to_internal_value(data)
         group_fields = sorted(self.get_group_by_fields())
+        # Same key as group_records. Rows here are still flat ("data__observers"), so
+        # create_key's nested lookup doesn't apply; build the key from the flat values.
         su_keys = []
         su_values = defaultdict(set)
         for row in rows:
             if row.get(self.include_bleaching_field) == "":
                 row[self.include_bleaching_field] = None
-            su_key = tuple(str(row.get(field)) for field in group_fields)
+            su_key = "::".join(self._key_value(row.get(field)) for field in group_fields)
             su_keys.append(su_key)
             su_values[su_key].add(row.get(self.include_bleaching_field))
 

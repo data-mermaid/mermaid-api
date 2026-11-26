@@ -5,6 +5,7 @@ from api.models import (
     BLEACHING_STATUS_PALE,
     SUPERUSER_APPROVED,
     BenthicAttribute,
+    include_bleaching_value,
 )
 from api.resources.collect_record import CollectRecordSerializer
 from api.submission.validations import ERROR, OK, WARN
@@ -91,6 +92,40 @@ def test_status_not_assessed(request, fixture_name, obs_key, include_bleaching):
     assert results[0].code == BleachingStatusValidator.NOT_ASSESSED
     assert all(r.status == OK for r in results[1:])
     assert _missing_validator(obs_key)(record).status == OK
+
+
+@pytest.mark.parametrize(
+    "value,expected",
+    [
+        (True, True),
+        (1, True),
+        ("true", True),
+        (" Yes ", True),
+        ("1", True),
+        (False, False),
+        (0, False),
+        ("false", False),
+        ("no", False),
+        ("", False),
+        (None, False),
+    ],
+)
+def test_include_bleaching_value(value, expected):
+    assert include_bleaching_value(value) is expected
+
+
+@pytest.mark.parametrize("fixture_name,obs_key", OBS_PATHS)
+@pytest.mark.parametrize("include_bleaching", ["true", 1])
+def test_status_assessed_non_bool_include_bleaching(
+    request, fixture_name, obs_key, benthic_attribute_2, include_bleaching
+):
+    # Same rule as the writer, which would store include_bleaching=True
+    record = _record(request, fixture_name)
+    record["data"]["include_bleaching"] = include_bleaching
+    _set_coral(record, obs_key, benthic_attribute_2)
+    record["data"][obs_key][0]["bleaching_status"] = BLEACHING_STATUS_PALE
+
+    assert all(r.status == OK for r in _status_validator(obs_key)(record))
 
 
 @pytest.mark.parametrize("fixture_name,obs_key", OBS_PATHS)

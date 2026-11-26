@@ -47,7 +47,7 @@ def test_benthicpit_obs_bleaching_status(db_setup, api_client1, pit_bleaching, o
     pale = next(r for r in records if r["id"] == str(obs_benthic_pit1_2.pk))
 
     assert pale["bleaching_status"] == BLEACHING_STATUS_PALE
-    assert pale["bleaching_status_name"] == "pale"
+    assert pale["bleaching_status_name"] == "Pale"
 
     filtered = _results(
         api_client1,
@@ -118,3 +118,15 @@ def test_benthicpit_se_bleaching_pooled(db_setup, api_client1, pit_bleaching):
     assert "percent_bleached_soft_coral_sd" not in se
     assert se["percent_bleached_soft_coral"] is None
     assert "percent_bleached_hard_coral_avg" not in se
+
+
+def test_bleaching_status_choices_use_display_labels(db_setup, api_client1):
+    data = api_client1.get(reverse("choice-list")).json()
+    statuses = {c["id"]: c["name"] for c in data["bleachingstatuses"]["data"]}
+    assert statuses == {
+        0: "Normal",
+        1: "Pale",
+        2: "Partially bleached",
+        3: "Fully bleached",
+        4: "Recent bleaching mortality",
+    }

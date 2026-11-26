@@ -14,6 +14,7 @@ from api.models import (
     BLEACHING_STATUS_FULLY_BLEACHED,
     BLEACHING_STATUS_NORMAL,
     BLEACHING_STATUS_PALE,
+    BLEACHING_STATUS_PARTIALLY_BLEACHED,
     BLEACHINGQC_PROTOCOL,
     FISHBELT_PROTOCOL,
     HABITATCOMPLEXITY_PROTOCOL,
@@ -276,8 +277,8 @@ def test_benthicpit_ingest(
     assert observations[0].get("growth_form") == str(growth_form1.id)
 
     assert new_record.data.get("include_bleaching") is True
-    assert observations[0].get("bleaching_status") == str(BLEACHING_STATUS_PALE)
-    assert observations[1].get("bleaching_status") == str(BLEACHING_STATUS_NORMAL)
+    assert observations[0].get("bleaching_status") == BLEACHING_STATUS_PALE
+    assert observations[1].get("bleaching_status") == BLEACHING_STATUS_NORMAL
     assert observations[2].get("bleaching_status") is None
 
     assert new_records[0].data.get("include_bleaching") is False
@@ -288,10 +289,17 @@ def test_benthicpit_ingest(
 
 def _benthicpit_csv_with_include_bleaching(values_by_row):
     """benthicpit.csv with the Include bleaching value replaced on the given data rows (0-based)."""
+    return _benthicpit_csv_with(
+        {n: {"Include bleaching": value} for n, value in values_by_row.items()}
+    )
+
+
+def _benthicpit_csv_with(columns_by_row):
+    """benthicpit.csv with column values replaced on the given data rows (0-based)."""
     with open(os.path.join(csv_data_dir, "benthicpit.csv")) as f:
         rows = list(csv.DictReader(f))
-    for n, value in values_by_row.items():
-        rows[n]["Include bleaching"] = value
+    for n, columns in columns_by_row.items():
+        rows[n].update(columns)
     out = io.StringIO()
     writer = csv.DictWriter(out, fieldnames=rows[0].keys())
     writer.writeheader()
@@ -370,6 +378,70 @@ def test_benthicpit_ingest_mixed_include_bleaching(
         assert e["data__include_bleaching"]["description"] == [
             IncludeBleachingCSVListSerializer.MIXED_INCLUDE_BLEACHING
         ]
+
+
+def test_benthicpit_ingest_mixed_include_bleaching_observer_order(
+    db_setup,
+    project1,
+    profile1,
+    base_project,
+    all_test_benthic_attributes,
+    tide1,
+    tide2,
+    relative_depth1,
+    benthic_attribute_2a1,
+    growth_form1,
+    site1,
+    management1,
+):
+    # Rows of one sample unit listing the same observers in a different order are still one
+    # sample unit, so a conflicting Include bleaching value is caught
+    observers = "profile1@mermaidcollect.org,profile2@mermaidcollect.org"
+    reversed_observers = "profile2@mermaidcollect.org,profile1@mermaidcollect.org"
+    datafile = _benthicpit_csv_with(
+        {
+            24: {"Observer emails *": observers},
+            25: {"Observer emails *": reversed_observers, "Include bleaching": "No"},
+            26: {"Observer emails *": observers},
+        }
+    )
+    new_records, output = _ingest_benthicpit(datafile, project1, profile1)
+
+    assert new_records is None
+    errors = output["errors"]
+    assert [e["$row_number"] for e in errors] == [26, 27, 28]
+    for e in errors:
+        assert e["data__include_bleaching"]["description"] == [
+            IncludeBleachingCSVListSerializer.MIXED_INCLUDE_BLEACHING
+        ]
+
+
+def test_benthicpit_ingest_bleaching_status_labels(
+    db_setup,
+    project1,
+    profile1,
+    base_project,
+    all_test_benthic_attributes,
+    tide1,
+    tide2,
+    relative_depth1,
+    benthic_attribute_2a1,
+    growth_form1,
+    site1,
+    management1,
+):
+    # Display labels match case-insensitively; underscore data keys are not ingest values
+    datafile = _benthicpit_csv_with({24: {"Bleaching status": "partially BLEACHED"}})
+    new_records, _ = _ingest_benthicpit(datafile, project1, profile1)
+    assert new_records is not None
+    observations = new_records[1].data["obs_benthic_pits"]
+    assert observations[0].get("bleaching_status") == BLEACHING_STATUS_PARTIALLY_BLEACHED
+
+    datafile = _benthicpit_csv_with({24: {"Bleaching status": "partially_bleached"}})
+    new_records, output = _ingest_benthicpit(datafile, project1, profile1)
+    assert new_records is None
+    assert [e["$row_number"] for e in output["errors"]] == [26]
+    assert "data__obs_benthic_pits__bleaching_status" in output["errors"][0]
 
 
 def test_bleaching_ingest(
@@ -512,8 +584,8 @@ def test_benthiclit_ingest(
 
     assert new_record.data.get("include_bleaching") is True
     assert observations[0].get("bleaching_status") is None
-    assert observations[2].get("bleaching_status") == str(BLEACHING_STATUS_FULLY_BLEACHED)
-    assert observations[3].get("bleaching_status") == str(BLEACHING_STATUS_NORMAL)
+    assert observations[2].get("bleaching_status") == BLEACHING_STATUS_FULLY_BLEACHED
+    assert observations[3].get("bleaching_status") == BLEACHING_STATUS_NORMAL
 
     assert new_records[0].data.get("include_bleaching") is False
     assert all(
