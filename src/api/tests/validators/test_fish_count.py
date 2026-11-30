@@ -59,3 +59,16 @@ def test_total_fish_count_validator_invalid(valid_collect_record):
     result = validator(record)
     assert result.status == WARN
     assert result.code == TotalFishCountValidator.MIN_TOTAL_FISH_COUNT
+
+
+def test_total_fish_count_validator_is_per_record(valid_collect_record):
+    # One instance is shared across submissions; an earlier record's total must not carry over.
+    validator = _get_total_fish_count_validator()
+    record = CollectRecordSerializer(instance=valid_collect_record).data
+    assert validator(record).status == OK
+
+    for ob in record["data"]["obs_belt_fishes"]:
+        ob["count"] = 0
+    result = validator(record)
+    assert result.status == WARN
+    assert result.code == TotalFishCountValidator.MIN_TOTAL_FISH_COUNT
