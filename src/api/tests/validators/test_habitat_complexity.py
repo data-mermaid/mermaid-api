@@ -8,6 +8,7 @@ from api.submission.validations.validators import (
     IntervalSizeValidator,
     UniqueBenthicTransectValidator,
 )
+from api.tests.utils import validation_result_codes
 
 
 def _get_validator():
@@ -63,28 +64,10 @@ def test_habcomp_validator_duplicate_invalid(
     assert result.code == UniqueBenthicTransectValidator.DUPLICATE_BENTHIC_TRANSECT
 
 
-def _result_codes(runner):
-    codes = []
-
-    def _walk(node):
-        if isinstance(node, dict):
-            if "code" in node and "status" in node:
-                codes.append(node["code"])
-                return
-            for value in node.values():
-                _walk(value)
-        elif isinstance(node, list):
-            for value in node:
-                _walk(value)
-
-    _walk(runner.to_dict()["results"])
-    return codes
-
-
 def _validate_habcomp(collect_record, request):
     runner = ValidationRunner(serializer=CollectRecordSerializer)
     runner.validate(collect_record, habitat_complexity.habcomp_validations, request=request)
-    return _result_codes(runner)
+    return validation_result_codes(runner)
 
 
 @pytest.mark.parametrize("blank_interval", ["-", None])
