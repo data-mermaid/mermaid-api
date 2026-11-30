@@ -1,6 +1,7 @@
-from api.models import BLEACHING_PERCENT_KEYS, Project
+from api.models import BLEACHING_STATUS_CHOICES, BLEACHING_STATUS_KEYS, Project
 
 DATA_POLICIES = dict(Project.DATA_POLICIES)
+BLEACHING_STATUS_LABELS = dict(BLEACHING_STATUS_CHOICES)
 # Separator for multi-value fields in tabular exports; values (e.g. tag names) may contain commas
 MULTI_VALUE_SEPARATOR = "; "
 
@@ -140,8 +141,11 @@ def to_percent_cover(value, field, row, serializer_instance):
 
 @handle_none()
 def to_bleaching_percents(value, field, row, serializer_instance):
-    # jsonb doesn't keep key order; tabular columns follow BLEACHING_PERCENT_KEYS
-    return {key: value.get(key) for key in BLEACHING_PERCENT_KEYS}
+    display = getattr(serializer_instance, "show_display_fields", False)
+    return {
+        (BLEACHING_STATUS_LABELS[status] if display else key): value.get(key)
+        for status, key in BLEACHING_STATUS_KEYS
+    }
 
 
 def to_yesno(value, field, row, serializer_instance):

@@ -121,8 +121,10 @@ def test_benthicpit_se_bleaching_pooled(db_setup, api_client1, pit_bleaching):
 
 
 def test_bleaching_status_choices_use_display_labels(db_setup, api_client1):
-    data = api_client1.get(reverse("choice-list")).json()
-    statuses = {c["id"]: c["name"] for c in data["bleachingstatuses"]["data"]}
+    choices = {
+        item["name"]: item["data"] for item in api_client1.get(reverse("choice-list")).json()
+    }
+    statuses = {c["id"]: c["name"] for c in choices["bleachingstatuses"]}
     assert statuses == {
         0: "Normal",
         1: "Pale",

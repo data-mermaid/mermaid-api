@@ -187,11 +187,11 @@ BLEACHING_STATUS_KEYS = (
 )
 # Display labels: model field choices, /choices/ bleachingstatuses, ingest values and obs output
 BLEACHING_STATUS_CHOICES = (
-    (BLEACHING_STATUS_NORMAL, "Normal"),
-    (BLEACHING_STATUS_PALE, "Pale"),
-    (BLEACHING_STATUS_PARTIALLY_BLEACHED, "Partially bleached"),
-    (BLEACHING_STATUS_FULLY_BLEACHED, "Fully bleached"),
-    (BLEACHING_STATUS_RECENT_MORTALITY, "Recent bleaching mortality"),
+    (BLEACHING_STATUS_NORMAL, "normal"),
+    (BLEACHING_STATUS_PALE, "pale"),
+    (BLEACHING_STATUS_PARTIALLY_BLEACHED, "partially bleached"),
+    (BLEACHING_STATUS_FULLY_BLEACHED, "fully bleached"),
+    (BLEACHING_STATUS_RECENT_MORTALITY, "recent bleaching mortality"),
 )
 # Tabular order of SU and SE percent_bleached_* keys: statuses by val
 BLEACHING_PERCENT_KEYS = tuple(key for _, key in BLEACHING_STATUS_KEYS)

@@ -22,11 +22,11 @@ class Migration(migrations.Migration):
             field=models.PositiveSmallIntegerField(
                 blank=True,
                 choices=[
-                    (0, "Normal"),
-                    (1, "Pale"),
-                    (2, "Partially bleached"),
-                    (3, "Fully bleached"),
-                    (4, "Recent bleaching mortality"),
+                    (0, "normal"),
+                    (1, "pale"),
+                    (2, "partially bleached"),
+                    (3, "fully bleached"),
+                    (4, "recent bleaching mortality"),
                 ],
                 null=True,
             ),
@@ -122,11 +122,11 @@ class Migration(migrations.Migration):
             field=models.PositiveSmallIntegerField(
                 blank=True,
                 choices=[
-                    (0, "Normal"),
-                    (1, "Pale"),
-                    (2, "Partially bleached"),
-                    (3, "Fully bleached"),
-                    (4, "Recent bleaching mortality"),
+                    (0, "normal"),
+                    (1, "pale"),
+                    (2, "partially bleached"),
+                    (3, "fully bleached"),
+                    (4, "recent bleaching mortality"),
                 ],
                 null=True,
             ),

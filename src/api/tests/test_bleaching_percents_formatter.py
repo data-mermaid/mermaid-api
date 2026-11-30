@@ -47,3 +47,39 @@ def test_bleaching_percents_csv_column_order():
         "percent_bleached_hard_coral_fully_bleached",
         "percent_bleached_hard_coral_recent_bleaching_mortality",
     ]
+
+
+class _DisplaySerializer:
+    show_display_fields = True
+
+
+def test_to_bleaching_percents_display_labels():
+    value = {"pale": 10.0, "normal": 50.0, "recent_bleaching_mortality": 5.0}
+
+    result = to_bleaching_percents(value, None, None, _DisplaySerializer())
+
+    assert list(result) == [
+        "normal",
+        "pale",
+        "partially bleached",
+        "fully bleached",
+        "recent bleaching mortality",
+    ]
+    assert result["recent bleaching mortality"] == 5.0
+    assert result["partially bleached"] is None
+
+
+def test_bleaching_percents_display_column_headers():
+    value = to_bleaching_percents({"pale": 1, "normal": 2}, None, None, _DisplaySerializer())
+    headers = _flatten_json_columns(
+        [["Percent bleached hard coral"], {"Percent bleached hard coral": value}],
+        show_display_fields=True,
+    )[0]
+
+    assert headers == [
+        "Percent bleached hard coral: normal",
+        "Percent bleached hard coral: pale",
+        "Percent bleached hard coral: partially bleached",
+        "Percent bleached hard coral: fully bleached",
+        "Percent bleached hard coral: recent bleaching mortality",
+    ]
