@@ -1,12 +1,10 @@
-from django.db import connection
-
 from ....models import (
     BLEACHING_CATEGORIES,
     BLEACHING_STATUS_CHOICES,
     include_bleaching_value,
 )
-from ..utils import valid_id
 from .base import ERROR, OK, WARN, BaseValidator, validator_result
+from .benthic_attribute import BenthicAttributeCategoryMixin
 
 # Collect and ingest send ints; compare as strings so older records holding "1" still validate
 BLEACHING_STATUS_VALUES = {str(val) for val, _ in BLEACHING_STATUS_CHOICES}
@@ -16,7 +14,7 @@ def _is_blank(value):
     return value is None or value == ""
 
 
-class BaseBleachingStatusValidator(BaseValidator):
+class BaseBleachingStatusValidator(BenthicAttributeCategoryMixin, BaseValidator):
     def __init__(self, include_bleaching_path, observations_path, **kwargs):
         self.include_bleaching_path = include_bleaching_path
         self.observations_path = observations_path
@@ -29,41 +27,17 @@ class BaseBleachingStatusValidator(BaseValidator):
         return self.get_value(collect_record, self.observations_path) or []
 
     def _get_attribute_categories(self, collect_record, observations):
-        """Top-level benthic category name for each observation attribute id.
-
-        Resolves every attribute in one recursive query and caches the lookup
-        for the validation run, so validators sharing it query once.
-        """
-        attribute_ids = {valid_id(ob.get("attribute")) for ob in observations} - {None}
-        cache = self.get_run_cache(collect_record, "benthic_attribute_categories")
-        missing_ids = [str(attr_id) for attr_id in attribute_ids if str(attr_id) not in cache]
-        if missing_ids:
-            sql = """
-                WITH RECURSIVE parents(attribute_id, id, name, parent_id) AS (
-                    SELECT id, id, name, parent_id
-                    FROM benthic_attribute
-                    WHERE id = ANY(%s::uuid[])
-                    UNION ALL
-                    SELECT p.attribute_id, a.id, a.name, a.parent_id
-                    FROM parents p
-                    INNER JOIN benthic_attribute a ON a.id = p.parent_id
-                )
-                SELECT attribute_id, name
-                FROM parents
-                WHERE parent_id IS NULL
-            """
-            with connection.cursor() as cursor:
-                cursor.execute(sql, [missing_ids])
-                for attribute_id, name in cursor.fetchall():
-                    cache[str(attribute_id)] = name
-
-        return cache
+        return self.get_attribute_categories(
+            collect_record, [ob.get("attribute") for ob in observations]
+        )
 
     def _is_coral(self, observation, categories):
-        attr_id = valid_id(observation.get("attribute"))
-        if attr_id is None:
+        """True or False for an attribute whose category is known, None otherwise (invalid or
+        unknown attribute ids are reported by the attribute validators)."""
+        category = self.attribute_category(observation.get("attribute"), categories)
+        if category is None:
             return None
-        return categories.get(str(attr_id)) in BLEACHING_CATEGORIES
+        return category in BLEACHING_CATEGORIES
 
 
 class IncludeBleachingValidator(BaseValidator):

@@ -52,7 +52,7 @@ class BenthicPITObsSQLModel(BaseSUSQLModel):
                 gf.id AS growth_form_id,
                 gf.name AS growth_form,
                 tt.include_bleaching,
-                bs.val AS bleaching_status,
+                o.bleaching_status AS bleaching_status,
                 bs.name AS bleaching_status_name,
                 o.notes AS observation_notes
             FROM obs_benthicpit o

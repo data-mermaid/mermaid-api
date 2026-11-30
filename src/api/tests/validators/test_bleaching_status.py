@@ -1,3 +1,5 @@
+import uuid
+
 import pytest
 
 from api.models import (
@@ -202,3 +204,29 @@ def test_invalid_status(request, fixture_name, obs_key, benthic_attribute_2, sta
     assert results[0].status == ERROR
     assert results[0].code == BleachingStatusValidator.INVALID_STATUS
     assert results[0].context["bleaching_status"] == status
+
+
+@pytest.mark.parametrize("fixture_name,obs_key", OBS_PATHS)
+def test_uppercase_coral_attribute_id(request, fixture_name, obs_key, benthic_attribute_2):
+    # Direct API clients may send uppercase UUIDs; they must still resolve to the coral category
+    record = _record(request, fixture_name)
+    record["data"]["include_bleaching"] = True
+    record["data"][obs_key][0]["attribute"] = str(benthic_attribute_2.id).upper()
+    record["data"][obs_key][1]["attribute"] = str(benthic_attribute_2.id).upper()
+    record["data"][obs_key][0]["bleaching_status"] = BLEACHING_STATUS_PALE
+
+    assert all(r.status == OK for r in _status_validator(obs_key)(record))
+    result = _missing_validator(obs_key)(record)
+    assert result.status == WARN
+    assert result.context == {"count": 1}
+
+
+@pytest.mark.parametrize("fixture_name,obs_key", OBS_PATHS)
+def test_unknown_attribute_id_not_reported_as_not_coral(request, fixture_name, obs_key):
+    # The attribute validators report an unknown attribute; this validator stays quiet about it
+    record = _record(request, fixture_name)
+    record["data"]["include_bleaching"] = True
+    record["data"][obs_key][0]["attribute"] = str(uuid.uuid4())
+    record["data"][obs_key][0]["bleaching_status"] = BLEACHING_STATUS_PALE
+
+    assert all(r.status == OK for r in _status_validator(obs_key)(record))

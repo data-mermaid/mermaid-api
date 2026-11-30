@@ -295,7 +295,9 @@ class IncludeBleachingCSVListSerializer(CollectRecordCSVListSerializer):
         for row in rows:
             if row.get(self.include_bleaching_field) == "":
                 row[self.include_bleaching_field] = None
-            su_key = "::".join(self._key_value(row.get(field)) for field in group_fields)
+            su_key = "::".join(
+                self._key_value(self._su_key_field_value(row, field)) for field in group_fields
+            )
             su_keys.append(su_key)
             su_values[su_key].add(row.get(self.include_bleaching_field))
 
@@ -309,6 +311,12 @@ class IncludeBleachingCSVListSerializer(CollectRecordCSVListSerializer):
             raise ValidationError(errors)
 
         return rows
+
+    def _su_key_field_value(self, row, field):
+        val = row.get(field)
+        if field == "data__observers" and isinstance(val, list):
+            return [v.lower() if isinstance(v, str) else v for v in val]
+        return val
 
 
 class CollectRecordCSVSerializer(Serializer):

@@ -193,8 +193,6 @@ BLEACHING_STATUS_CHOICES = (
     (BLEACHING_STATUS_FULLY_BLEACHED, "fully bleached"),
     (BLEACHING_STATUS_RECENT_MORTALITY, "recent bleaching mortality"),
 )
-# Tabular order of SU and SE percent_bleached_* keys: statuses by val
-BLEACHING_PERCENT_KEYS = tuple(key for _, key in BLEACHING_STATUS_KEYS)
 
 _INCLUDE_BLEACHING_TRUE_STRINGS = {"true", "yes", "1"}
 

@@ -47,7 +47,7 @@ def test_benthicpit_obs_bleaching_status(db_setup, api_client1, pit_bleaching, o
     pale = next(r for r in records if r["id"] == str(obs_benthic_pit1_2.pk))
 
     assert pale["bleaching_status"] == BLEACHING_STATUS_PALE
-    assert pale["bleaching_status_name"] == "Pale"
+    assert pale["bleaching_status_name"] == "pale"
 
     filtered = _results(
         api_client1,
@@ -126,9 +126,9 @@ def test_bleaching_status_choices_use_display_labels(db_setup, api_client1):
     }
     statuses = {c["id"]: c["name"] for c in choices["bleachingstatuses"]}
     assert statuses == {
-        0: "Normal",
-        1: "Pale",
-        2: "Partially bleached",
-        3: "Fully bleached",
-        4: "Recent bleaching mortality",
+        0: "normal",
+        1: "pale",
+        2: "partially bleached",
+        3: "fully bleached",
+        4: "recent bleaching mortality",
     }

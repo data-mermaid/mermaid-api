@@ -416,6 +416,40 @@ def test_benthicpit_ingest_mixed_include_bleaching_observer_order(
         ]
 
 
+def test_benthicpit_ingest_mixed_include_bleaching_observer_case(
+    db_setup,
+    project1,
+    profile1,
+    base_project,
+    all_test_benthic_attributes,
+    tide1,
+    tide2,
+    relative_depth1,
+    benthic_attribute_2a1,
+    growth_form1,
+    site1,
+    management1,
+):
+    # Observer emails are matched to profiles ignoring case, so rows whose emails differ only
+    # in case are one sample unit and a conflicting Include bleaching value is caught
+    datafile = _benthicpit_csv_with(
+        {
+            24: {"Observer emails *": "profile1@mermaidcollect.org"},
+            25: {"Observer emails *": "Profile1@MermaidCollect.org", "Include bleaching": "No"},
+            26: {"Observer emails *": "profile1@mermaidcollect.org"},
+        }
+    )
+    new_records, output = _ingest_benthicpit(datafile, project1, profile1)
+
+    assert new_records is None
+    errors = output["errors"]
+    assert [e["$row_number"] for e in errors] == [26, 27, 28]
+    for e in errors:
+        assert e["data__include_bleaching"]["description"] == [
+            IncludeBleachingCSVListSerializer.MIXED_INCLUDE_BLEACHING
+        ]
+
+
 def test_benthicpit_ingest_bleaching_status_labels(
     db_setup,
     project1,
