@@ -186,21 +186,22 @@ class CollectRecordCSVListSerializer(ListSerializer):
 
     @classmethod
     def create_key(cls, record, keys, delimiter="__"):
-        hash = []
-        for k in sorted(keys):
-            v = utils.get_value(record, k, delimiter=delimiter)
-            if isinstance(v, list):
-                if isinstance(v[0], dict):
-                    dictkeys = [cls.create_key(skey, skey.keys()) for skey in v]
-                    v = ",".join(sorted(dictkeys))
-                else:
-                    v = ",".join([str(s) for s in sorted(v)])
-            elif isinstance(v, dict):
-                v = ",".join([str(v[i]) for i in sorted(v)])
-            else:
-                v = str(v)
-            hash.append(v)
-        return "::".join(hash)
+        return "::".join(
+            cls._key_value(utils.get_value(record, k, delimiter=delimiter)) for k in sorted(keys)
+        )
+
+    @classmethod
+    def _key_value(cls, v):
+        # Order-independent, so rows with the same list values in a different order
+        # (e.g. observers) get the same key
+        if isinstance(v, list):
+            if v and isinstance(v[0], dict):
+                dictkeys = [cls.create_key(skey, skey.keys()) for skey in v]
+                return ",".join(sorted(dictkeys))
+            return ",".join([str(s) for s in sorted(v)])
+        if isinstance(v, dict):
+            return ",".join([str(v[i]) for i in sorted(v)])
+        return str(v)
 
     def get_group_by_fields(self):
         group_fields = []
@@ -347,6 +348,12 @@ class CollectRecordCSVSerializer(Serializer):
         )
 
     def clean(self, data):
+        for name, field in self.fields.items():
+            if field.default is empty or getattr(field, "allow_blank", True) is not False:
+                continue
+            value = data.get(name)
+            if isinstance(value, str) and value.strip() == "":
+                del data[name]
         return data
 
     def run_validation(self, data=empty):
