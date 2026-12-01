@@ -139,8 +139,8 @@ def to_percent_cover(value, field, row, serializer_instance):
     )
 
 
-@handle_none()
 def to_bleaching_percents(value, field, row, serializer_instance):
+    value = value or {}
     display = getattr(serializer_instance, "show_display_fields", False)
     return {
         (BLEACHING_STATUS_LABELS[status] if display else key): value.get(key)

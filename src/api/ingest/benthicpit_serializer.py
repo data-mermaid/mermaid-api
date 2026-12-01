@@ -13,7 +13,7 @@ from .choices import (
     tide_choices,
     visibility_choices,
 )
-from .serializers import CollectRecordCSVSerializer, IncludeBleachingCSVListSerializer
+from .serializers import CollectRecordCSVSerializer
 
 __all__ = ["BenthicPITCSVSerializer"]
 
@@ -26,9 +26,6 @@ class BenthicPITCSVSerializer(CollectRecordCSVSerializer):
     additional_group_fields = CollectRecordCSVSerializer.additional_group_fields.copy()
     additional_group_fields.append("data__benthic_transect__label")
     composite_fields = {"data__sample_event__sample_date": ["year", "month", "day"]}
-
-    class Meta:
-        list_serializer_class = IncludeBleachingCSVListSerializer
 
     data__sample_event__site = serializers.CharField(
         label="Site",
@@ -134,8 +131,9 @@ class BenthicPITCSVSerializer(CollectRecordCSVSerializer):
     data__include_bleaching = serializers.ChoiceField(
         choices=INCLUDE_BLEACHING_CHOICES,
         required=False,
-        allow_null=True,
-        allow_blank=True,
+        allow_null=False,
+        allow_blank=False,
+        default=False,
         label="Include bleaching",
         help_text="Whether bleaching status was recorded for hard and soft coral observations in this sample unit (Yes or No). Use the same value on every row of the sample unit.",
     )

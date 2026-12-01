@@ -31,7 +31,28 @@ def test_to_bleaching_percents_drops_bleached_key():
 
 
 def test_to_bleaching_percents_none():
-    assert to_bleaching_percents(None, None, None, None) is None
+    assert to_bleaching_percents(None, None, None, None) == {
+        "normal": None,
+        "pale": None,
+        "partially_bleached": None,
+        "fully_bleached": None,
+        "recent_bleaching_mortality": None,
+    }
+
+
+def test_bleaching_percents_columns_same_with_and_without_bleaching():
+    def headers(value):
+        return _flatten_json_columns(
+            [
+                ["percent_bleached_hard_coral", "site_notes"],
+                {
+                    "percent_bleached_hard_coral": to_bleaching_percents(value, None, None, None),
+                    "site_notes": "",
+                },
+            ]
+        )[0]
+
+    assert headers(None) == headers({"pale": 1.0, "normal": 2.0})
 
 
 def test_bleaching_percents_csv_column_order():

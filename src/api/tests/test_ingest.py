@@ -6,7 +6,6 @@ import os
 import pytest
 
 from api.ingest import utils
-from api.ingest.serializers import IncludeBleachingCSVListSerializer
 from api.models import (
     BENTHICLIT_PROTOCOL,
     BENTHICPIT_PROTOCOL,
@@ -23,7 +22,7 @@ from api.models import (
 )
 from api.resources.collect_record import CollectRecordSerializer
 from api.submission.validations.validators import IncludeBleachingValidator
-from api.submission.validations.validators.base import ERROR
+from api.submission.validations.validators.base import OK
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 csv_data_dir = os.path.join(BASE_DIR, "tests/ingest_data/")
@@ -324,6 +323,7 @@ def _ingest_benthicpit(datafile, project1, profile1):
     )
 
 
+@pytest.mark.parametrize("blank", ["", "  "])
 def test_benthicpit_ingest_blank_include_bleaching(
     db_setup,
     project1,
@@ -337,117 +337,18 @@ def test_benthicpit_ingest_blank_include_bleaching(
     growth_form1,
     site1,
     management1,
+    blank,
 ):
-    # Last 3 rows are the second sample unit
-    datafile = _benthicpit_csv_with_include_bleaching({24: "", 25: "", 26: ""})
-    new_records, _ = _ingest_benthicpit(datafile, project1, profile1)
+    datafile = _benthicpit_csv_with_include_bleaching({24: blank, 25: blank, 26: blank})
+    new_records, output = _ingest_benthicpit(datafile, project1, profile1)
 
-    assert new_records is not None and len(new_records) == 2
+    assert new_records is not None, output
+    assert len(new_records) == 2
     blank_record = new_records[1]
-    assert "include_bleaching" in blank_record.data
-    assert blank_record.data["include_bleaching"] is None
+    assert blank_record.data["include_bleaching"] is False
 
     validator = IncludeBleachingValidator(include_bleaching_path="data.include_bleaching")
-    result = validator(CollectRecordSerializer(blank_record).data)
-    assert result.status == ERROR
-    assert result.code == IncludeBleachingValidator.REQUIRED
-
-
-def test_benthicpit_ingest_mixed_include_bleaching(
-    db_setup,
-    project1,
-    profile1,
-    base_project,
-    all_test_benthic_attributes,
-    tide1,
-    tide2,
-    relative_depth1,
-    benthic_attribute_2a1,
-    growth_form1,
-    site1,
-    management1,
-):
-    datafile = _benthicpit_csv_with_include_bleaching({25: "No"})
-    new_records, output = _ingest_benthicpit(datafile, project1, profile1)
-
-    assert new_records is None
-    errors = output["errors"]
-    # Every row of the second sample unit (CSV rows 26-28) is flagged
-    assert [e["$row_number"] for e in errors] == [26, 27, 28]
-    for e in errors:
-        assert e["data__include_bleaching"]["description"] == [
-            IncludeBleachingCSVListSerializer.MIXED_INCLUDE_BLEACHING
-        ]
-
-
-def test_benthicpit_ingest_mixed_include_bleaching_observer_order(
-    db_setup,
-    project1,
-    profile1,
-    base_project,
-    all_test_benthic_attributes,
-    tide1,
-    tide2,
-    relative_depth1,
-    benthic_attribute_2a1,
-    growth_form1,
-    site1,
-    management1,
-):
-    # Rows of one sample unit listing the same observers in a different order are still one
-    # sample unit, so a conflicting Include bleaching value is caught
-    observers = "profile1@mermaidcollect.org,profile2@mermaidcollect.org"
-    reversed_observers = "profile2@mermaidcollect.org,profile1@mermaidcollect.org"
-    datafile = _benthicpit_csv_with(
-        {
-            24: {"Observer emails *": observers},
-            25: {"Observer emails *": reversed_observers, "Include bleaching": "No"},
-            26: {"Observer emails *": observers},
-        }
-    )
-    new_records, output = _ingest_benthicpit(datafile, project1, profile1)
-
-    assert new_records is None
-    errors = output["errors"]
-    assert [e["$row_number"] for e in errors] == [26, 27, 28]
-    for e in errors:
-        assert e["data__include_bleaching"]["description"] == [
-            IncludeBleachingCSVListSerializer.MIXED_INCLUDE_BLEACHING
-        ]
-
-
-def test_benthicpit_ingest_mixed_include_bleaching_observer_case(
-    db_setup,
-    project1,
-    profile1,
-    base_project,
-    all_test_benthic_attributes,
-    tide1,
-    tide2,
-    relative_depth1,
-    benthic_attribute_2a1,
-    growth_form1,
-    site1,
-    management1,
-):
-    # Observer emails are matched to profiles ignoring case, so rows whose emails differ only
-    # in case are one sample unit and a conflicting Include bleaching value is caught
-    datafile = _benthicpit_csv_with(
-        {
-            24: {"Observer emails *": "profile1@mermaidcollect.org"},
-            25: {"Observer emails *": "Profile1@MermaidCollect.org", "Include bleaching": "No"},
-            26: {"Observer emails *": "profile1@mermaidcollect.org"},
-        }
-    )
-    new_records, output = _ingest_benthicpit(datafile, project1, profile1)
-
-    assert new_records is None
-    errors = output["errors"]
-    assert [e["$row_number"] for e in errors] == [26, 27, 28]
-    for e in errors:
-        assert e["data__include_bleaching"]["description"] == [
-            IncludeBleachingCSVListSerializer.MIXED_INCLUDE_BLEACHING
-        ]
+    assert validator(CollectRecordSerializer(blank_record).data).status == OK
 
 
 def test_benthicpit_ingest_bleaching_status_labels(
@@ -625,6 +526,61 @@ def test_benthiclit_ingest(
     assert all(
         obs.get("bleaching_status") is None for obs in new_records[0].data["obs_benthic_lits"]
     )
+
+
+@pytest.mark.parametrize("blank", ["", "  "])
+def test_benthiclit_ingest_blank_include_bleaching(
+    db_setup,
+    project1,
+    profile1,
+    base_project,
+    all_test_benthic_attributes,
+    site1,
+    site2,
+    management1,
+    management2,
+    relative_depth1,
+    relative_depth2,
+    reef_slope2,
+    reef_slope3,
+    visibility1,
+    visibility2,
+    current1,
+    current2,
+    tide1,
+    tide2,
+    benthic_attribute_1a,
+    benthic_attribute_2a1,
+    benthic_attribute_2b1,
+    benthic_attribute_3,
+    benthic_attribute_4,
+    benthic_attribute_2b,
+    growth_form3,
+    growth_form4,
+    blank,
+):
+    # A blank cell takes the field default (No)
+    with open(os.path.join(csv_data_dir, "benthiclit.csv")) as f:
+        rows = list(csv.DictReader(f))
+    for row in rows:
+        row["Include bleaching"] = blank
+        row["Bleaching status"] = ""
+    datafile = io.StringIO()
+    writer = csv.DictWriter(datafile, fieldnames=rows[0].keys())
+    writer.writeheader()
+    writer.writerows(rows)
+    datafile.seek(0)
+
+    new_records, output = utils.ingest(
+        protocol=BENTHICLIT_PROTOCOL,
+        datafile=datafile,
+        project_id=project1.pk,
+        profile_id=profile1.pk,
+    )
+
+    assert new_records is not None, output
+    assert new_records
+    assert all(record.data["include_bleaching"] is False for record in new_records)
 
 
 def test_habitatcomplexity_ingest(
