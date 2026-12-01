@@ -1,6 +1,7 @@
-from api.models import Project
+from api.models import BLEACHING_STATUS_CHOICES, BLEACHING_STATUS_KEYS, Project
 
 DATA_POLICIES = dict(Project.DATA_POLICIES)
+BLEACHING_STATUS_LABELS = dict(BLEACHING_STATUS_CHOICES)
 # Separator for multi-value fields in tabular exports; values (e.g. tag names) may contain commas
 MULTI_VALUE_SEPARATOR = "; "
 
@@ -136,6 +137,15 @@ def to_percent_cover(value, field, row, serializer_instance):
         f"Average quadrat count: {quadrat_count_avg}, Average hard coral %: {percent_hard_avg_avg}, "
         f"Average soft coral %: {percent_soft_avg_avg}, Average macroalgae %: {percent_algae_avg_avg}"
     )
+
+
+def to_bleaching_percents(value, field, row, serializer_instance):
+    value = value or {}
+    display = getattr(serializer_instance, "show_display_fields", False)
+    return {
+        (BLEACHING_STATUS_LABELS[status] if display else key): value.get(key)
+        for status, key in BLEACHING_STATUS_KEYS
+    }
 
 
 def to_yesno(value, field, row, serializer_instance):
