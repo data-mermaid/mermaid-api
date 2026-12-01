@@ -1,11 +1,4 @@
-"""
-Regression test for Trello card 2249, the case a reviewer confirmed on the belt fish
-DELETE route.
-
-An admin of project A sent DELETE /projects/B/beltfishtransectmethods/<B's record>/
-with the body {"project": A}. The permission check ran against A, while the queryset
-used the URL project B, so B's submitted record was deleted.
-"""
+import json
 
 from django.urls import reverse
 
@@ -26,3 +19,13 @@ def test_admin_of_other_project_cannot_delete_via_body_project(
     response = api_client3.delete(url, {"project": str(attacker_project.pk)}, format="json")
     assert response.status_code == 403
     assert BeltFish.objects.filter(pk=belt_fish1.pk).exists()
+
+
+def test_anonymous_cannot_read_private_se_via_body_project(
+    db_setup, api_client_public, project1, project3
+):
+    url = reverse("benthicpitmethod-sampleevent-list", args=[str(project3.pk)])
+    response = api_client_public.generic(
+        "GET", url, data=json.dumps({"project": str(project1.pk)}), content_type="application/json"
+    )
+    assert response.status_code == 403
