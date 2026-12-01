@@ -301,6 +301,7 @@ benthic_pit_validations = [
         validator=DuplicateValidator(
             list_path="data.obs_benthic_pits",
             key_paths=["interval"],
+            blank_values=("-",),
         ),
         paths=["data.obs_benthic_pits"],
         validation_level=RECORD_LEVEL,

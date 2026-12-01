@@ -1,5 +1,6 @@
 import json
 from collections import defaultdict
+from decimal import Decimal, InvalidOperation
 
 from .base import ERROR, OK, WARN, BaseValidator, validate_list, validator_result
 
@@ -50,7 +51,7 @@ class AllEqualValidator(BaseValidator):
 
     @validator_result
     def __call__(self, collect_record, **kwargs):
-        values = self.get_value(collect_record, self.path)
+        values = self.get_value(collect_record, self.path) or []
 
         if len(values) < 2:
             return OK
@@ -67,20 +68,31 @@ class AllEqualValidator(BaseValidator):
 
 class DuplicateValidator(BaseValidator):
     DUPLICATE_VALUES = "duplicate_values"
-    # Rows whose key values are all blank have nothing to compare; e.g. the webapp shows "-"
-    # for every interval when interval size is 0.
-    EMPTY_VALUES = ("", "-")
 
-    def __init__(self, list_path, key_paths, **kwargs):
+    def __init__(self, list_path, key_paths, blank_values=(), **kwargs):
         self.list_path = list_path
         self.key_paths = key_paths
+        # Extra placeholders treated as blank, e.g. the webapp shows "-" for every interval
+        # when interval size is 0.
+        self.blank_values = blank_values
         self.unique_identifier_label = kwargs.get("unique_identifier_label") or "id"
         self.unique_identifier_key = kwargs.get("unique_identifier_key") or "id"
         super().__init__(**kwargs)
 
+    def _key_part(self, value):
+        text = "" if value is None else str(value).strip()
+        if text in self.blank_values:
+            return ""
+        # Numbers compare by value, so 5, 5.0 and "5.0" are the same key.
+        try:
+            number = Decimal(text)
+        except InvalidOperation:
+            return text
+        return number if number.is_finite() else text
+
     @validator_result
     def __call__(self, collect_record, **kwargs):
-        records = self.get_value(collect_record, self.list_path)
+        records = self.get_value(collect_record, self.list_path) or []
 
         if len(records) < 2:
             return OK
@@ -88,15 +100,13 @@ class DuplicateValidator(BaseValidator):
         duplicate_tracker = defaultdict(list)
 
         for n, record in enumerate(records):
-            vals = [
-                "" if (v := self.get_value(record, key_path)) is None else str(v).strip()
-                for key_path in self.key_paths
-            ]
-            if all(v in self.EMPTY_VALUES for v in vals):
+            key = tuple(self._key_part(self.get_value(record, kp)) for kp in self.key_paths)
+            # Rows whose key values are all blank have nothing to compare.
+            if all(part == "" for part in key):
                 continue
             uid = record.get(self.unique_identifier_key)
 
-            duplicate_tracker[":::".join(vals)].append({"id": uid, "index": n})
+            duplicate_tracker[key].append({"id": uid, "index": n})
 
         duplicates = [r for r in duplicate_tracker.values() if len(r) > 1]
         if not duplicates:
