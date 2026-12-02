@@ -12,11 +12,11 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 
 from ..exceptions import check_uuid
-from ..models import AuditRecord, Project
+from ..models import AuditRecord, ProjectProfile
 from ..notifications import notify_cr_owners_site_mr_deleted
 from ..permissions import ProjectDataAdminPermission
 from ..signals.classification import post_edit
-from ..utils import get_protected_related_objects, truthy
+from ..utils import get_protected_related_objects, is_uuid, truthy
 from ..utils.duplicates import (
     NOT_UNIQUE_SITE_CODE,
     SIMILAR_NAME_CODE,
@@ -225,17 +225,25 @@ class OrFilterSetMixin:
 
 
 class SampleUnitMethodEditMixin:
-    def edit_sample_unit(self, request, pk):
-        collect_record_owner = Project.objects.get_or_none(id=request.data.get("owner"))
-        if collect_record_owner is None:
-            collect_record_owner = request.user.profile
+    def edit_sample_unit(self, request, pk, project_pk):
+        # `owner` is a Profile id. Accept it only for a member of the URL project;
+        # otherwise the collect record goes to the caller.
+        owner_id = request.data.get("owner")
+        owner_pp = None
+        if is_uuid(owner_id):
+            owner_pp = (
+                ProjectProfile.objects.select_related("profile")
+                .filter(project_id=project_pk, profile_id=owner_id)
+                .first()
+            )
+        collect_record_owner = owner_pp.profile if owner_pp else request.user.profile
 
         model = self.get_queryset().model
         if hasattr(model, "protocol") is False:
             raise ValueError("Unsupported model")
 
         return edit_transect_method(
-            self.serializer_class, collect_record_owner, request, pk, model.protocol
+            self.serializer_class, collect_record_owner, request, pk, model.protocol, project_pk
         )
 
     # Submitted data changes only via /edit/ -> collect record -> submit, so that
@@ -275,7 +283,7 @@ class SampleUnitMethodEditMixin:
     @action(detail=True, methods=["PUT"], permission_classes=[ProjectDataAdminPermission])
     def edit(self, request, project_pk, pk):
         try:
-            collect_record = self.edit_sample_unit(request, pk)
+            collect_record = self.edit_sample_unit(request, pk, project_pk)
             post_edit.send(sender=collect_record.__class__, instance=collect_record)
 
             return Response({"id": str(collect_record.pk)})
@@ -286,6 +294,9 @@ class SampleUnitMethodEditMixin:
 
 
 class CopyRecordsMixin:
+    # Atomic so the savepoint rollbacks below take effect: without it each save()
+    # autocommits, and a later rejected id leaves partial clones behind.
+    @transaction.atomic
     @action(
         detail=False,
         methods=["post"],
@@ -309,12 +320,24 @@ class CopyRecordsMixin:
         new_records = []
         for original_id in original_ids:
             check_uuid(original_id)
-            try:
-                new_record = self.get_queryset().model.objects.get_or_none(id=original_id)
-                if new_record is None:
-                    transaction.savepoint_rollback(save_point_id)
-                    raise exceptions.ValidationError(f"Original id does not exist [{original_id}]")
 
+            new_record = self.get_queryset().model.objects.get_or_none(id=original_id)
+            if new_record is None:
+                transaction.savepoint_rollback(save_point_id)
+                raise exceptions.ValidationError(f"Original id does not exist [{original_id}]")
+
+            # Only copy from a project the caller belongs to. The source was looked
+            # up with no project filter, so a collector of one project could clone
+            # (and so read) any other project's site/management records, including
+            # their GPS location (BOLA, card 2247). This check is kept outside the
+            # try/except below so the 403 is not re-wrapped as a 500.
+            if not ProjectProfile.objects.filter(
+                project_id=new_record.project_id, profile=profile
+            ).exists():
+                transaction.savepoint_rollback(save_point_id)
+                raise exceptions.PermissionDenied(f"No access to source record [{original_id}]")
+
+            try:
                 new_record.id = None
                 new_record.project_id = project_pk
                 new_record.created_by = profile
