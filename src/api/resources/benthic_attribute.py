@@ -25,7 +25,7 @@ class BenthicAttributeSerializer(
 
     class Meta:
         model = BenthicAttribute
-        exclude = []
+        exclude = ["description"]
 
     def get_top_level_category(self, obj):
         if hasattr(self, "_top_level_category") is False:

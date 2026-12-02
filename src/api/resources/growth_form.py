@@ -5,4 +5,4 @@ from .base import BaseAPISerializer
 class GrowthFormSerializer(BaseAPISerializer):
     class Meta:
         model = GrowthForm
-        exclude = []
+        exclude = ["description"]

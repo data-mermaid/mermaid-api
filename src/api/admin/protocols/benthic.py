@@ -37,11 +37,13 @@ from ..base import (
     get_sus_with_attrib,
     is_autocomplete_request,
 )
+from ..fieldguide import AttributeExternalRefInline, ExternalImageInline
 
 
 @admin.register(GrowthForm)
 class GrowthFormAdmin(BaseAdmin):
     list_display = ("name",)
+    inlines = [AttributeExternalRefInline, ExternalImageInline]
 
 
 @admin.register(HabitatComplexityScore)
@@ -157,7 +159,12 @@ class BenthicAttributeAdmin(AttributeAdmin):
 
     list_display = ("name", "fk_link", "life_history_list", "region_list")
     exportable_fields = ("name", "parent", "life_history_list", "region_list", "notes")
-    inlines = [BenthicAttributeGrowthFormLifeHistoryInline, BenthicAttributeInline]
+    inlines = [
+        BenthicAttributeGrowthFormLifeHistoryInline,
+        BenthicAttributeInline,
+        AttributeExternalRefInline,
+        ExternalImageInline,
+    ]
     search_fields = ["name"]
     autocomplete_fields = ("parent",)
     list_filter = ("status",)

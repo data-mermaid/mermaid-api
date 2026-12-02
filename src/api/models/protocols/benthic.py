@@ -1,5 +1,6 @@
 import datetime
 
+from django.contrib.contenttypes.fields import GenericRelation
 from django.contrib.gis.db import models
 from django.utils.translation import gettext as _
 
@@ -56,6 +57,9 @@ class BenthicLifeHistory(BaseChoiceModel):
 
 class GrowthForm(BaseChoiceModel):
     name = models.CharField(max_length=100)
+    description = models.TextField(blank=True, default="")
+    external_refs = GenericRelation("AttributeExternalRef", related_query_name="growth_form")
+    external_images = GenericRelation("ExternalImage", related_query_name="growth_form")
 
     class Meta:
         db_table = "growth_form"
@@ -78,6 +82,9 @@ class BenthicAttribute(BaseAttributeModel):
     regions = models.ManyToManyField(Region, blank=True)
     life_histories = models.ManyToManyField(BenthicLifeHistory, blank=True)
     notes = models.TextField(blank=True)
+    description = models.TextField(blank=True, default="")
+    external_refs = GenericRelation("AttributeExternalRef", related_query_name="benthic_attribute")
+    external_images = GenericRelation("ExternalImage", related_query_name="benthic_attribute")
 
     @property
     def descendants(self):

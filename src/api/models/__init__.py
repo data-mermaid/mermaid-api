@@ -18,6 +18,7 @@ from .classification import (  # noqa: F401
     Point,
 )
 from .core import *  # noqa: F401, F403
+from .fieldguide import AttributeExternalRef, ExternalImage, ExternalSource  # noqa: F401
 from .gfcr import (  # noqa: F401
     GFCRFinanceSolution,
     GFCRIndicatorSet,
