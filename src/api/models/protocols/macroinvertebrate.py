@@ -1,3 +1,4 @@
+from django.contrib.contenttypes.fields import GenericRelation
 from django.contrib.gis.db import models
 from django.db.models import F, Max
 from django.utils.translation import gettext as _
@@ -139,6 +140,8 @@ class InvertGroupOfInterest(InvertAttribute):
 
 
 class InvertClass(InvertMaxLengthMixin, InvertAttribute):
+    external_refs = GenericRelation("AttributeExternalRef")
+    external_images = GenericRelation("ExternalImage")
     _species_join_path = "genus__family__order__invert_class"
 
     name = models.CharField(max_length=100, unique=True)
@@ -154,6 +157,8 @@ class InvertClass(InvertMaxLengthMixin, InvertAttribute):
 
 
 class InvertOrder(InvertMaxLengthMixin, InvertAttribute):
+    external_refs = GenericRelation("AttributeExternalRef")
+    external_images = GenericRelation("ExternalImage")
     _species_join_path = "genus__family__order"
 
     name = models.CharField(max_length=100)
@@ -175,6 +180,8 @@ class InvertOrder(InvertMaxLengthMixin, InvertAttribute):
 
 
 class InvertFamily(InvertMaxLengthMixin, InvertAttribute):
+    external_refs = GenericRelation("AttributeExternalRef")
+    external_images = GenericRelation("ExternalImage")
     _species_join_path = "genus__family"
 
     name = models.CharField(max_length=100)
@@ -194,6 +201,8 @@ class InvertFamily(InvertMaxLengthMixin, InvertAttribute):
 
 
 class InvertGenus(InvertMaxLengthMixin, InvertAttribute):
+    external_refs = GenericRelation("AttributeExternalRef")
+    external_images = GenericRelation("ExternalImage")
     _species_join_path = "genus"
 
     name = models.CharField(max_length=100)
@@ -218,6 +227,8 @@ class InvertGenus(InvertMaxLengthMixin, InvertAttribute):
 
 
 class InvertSpecies(InvertAttribute):
+    external_refs = GenericRelation("AttributeExternalRef")
+    external_images = GenericRelation("ExternalImage")
     MEASUREMENT_TYPE_CHOICES = (
         ("arm length", "arm length"),
         ("body length", "body length"),

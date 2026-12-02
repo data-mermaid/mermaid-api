@@ -1,3 +1,5 @@
+import os
+
 from django.conf import settings
 from django.contrib.contenttypes.fields import GenericForeignKey
 from django.contrib.contenttypes.models import ContentType
@@ -7,18 +9,29 @@ from storages.backends.s3 import S3Storage
 
 from .base import BaseModel
 
-FIELDGUIDE_S3_PATH = "fieldguide/"
+FIELDGUIDE_PREFIX = "fieldguide"
+PUBLIC_BUCKET_ENVIRONMENTS = ("dev", "prod")
+
+
+def fieldguide_image_prefix():
+    """e.g. "fieldguide/prod/": the environment keeps dev and prod files apart in any bucket."""
+    return f"{FIELDGUIDE_PREFIX}/{settings.ENVIRONMENT}/"
 
 
 def select_fieldguide_image_storage():
-    """Public bucket, served via its CloudFront domain (the bucket blocks direct public access)."""
-    if not settings.USE_S3_IMAGE_STORAGE:
-        return FileSystemStorage()
+    """dev/prod: the public bucket, served via its CloudFront domain (the bucket blocks direct
+    public access). Anywhere else: local file system under MEDIA_ROOT, same layout."""
+    prefix = fieldguide_image_prefix()
+    if settings.ENVIRONMENT not in PUBLIC_BUCKET_ENVIRONMENTS:
+        return FileSystemStorage(
+            location=os.path.join(settings.MEDIA_ROOT, prefix),
+            base_url=f"{settings.MEDIA_URL}{prefix}",
+        )
     return S3Storage(
         bucket_name=settings.PUBLIC_BUCKET,
         access_key=settings.AWS_ACCESS_KEY_ID,
         secret_key=settings.AWS_SECRET_ACCESS_KEY,
-        location=FIELDGUIDE_S3_PATH,
+        location=prefix,
         custom_domain=settings.PUBLIC_BUCKET,
         querystring_auth=False,
         file_overwrite=False,
@@ -47,9 +60,11 @@ class AttributeExternalRef(AttributeGenericMixin, BaseModel):
     BROADER_TAXON = "broader_taxon"
     MULTIPLE = "multiple"
     NONE = "none"
+    FUZZY = "fuzzy"  # spelling differs from the source's name (TAXAMATCH phonetic/near match)
     MATCH_TYPES = (
         (EXACT, "exact"),
         (ACCEPTED_SYNONYM, "accepted synonym"),
+        (FUZZY, "fuzzy"),
         (BROADER_TAXON, "broader taxon"),
         (MULTIPLE, "multiple"),
         (NONE, "none"),
@@ -114,6 +129,9 @@ class ExternalImage(AttributeGenericMixin, BaseModel):
     credit = models.TextField(blank=True)
     status = models.CharField(max_length=20, choices=STATUSES, default=PENDING)
     content_hash = models.CharField(max_length=64, blank=True, db_index=True)
+    # Source details shown to reviewers: title, description, dimensions, depicted taxa,
+    # preview_url (the source's own display-size image, used until files are downloaded), ...
+    metadata = models.JSONField(default=dict, blank=True)
 
     class Meta:
         db_table = "external_image"
@@ -127,3 +145,26 @@ class ExternalImage(AttributeGenericMixin, BaseModel):
 
     def __str__(self):
         return f"{self.attribute} [{self.source}] {self.original_url}"
+
+    @property
+    def is_publishable(self):
+        """Open licence that hasn't been withdrawn upstream: safe to approve and download."""
+        from ..fieldguide.licences import is_open_licence_name
+
+        meta = self.metadata or {}
+        return is_open_licence_name(self.licence) and not meta.get("licence_withdrawn_on")
+
+    @property
+    def preview_url(self):
+        f = self.image_screen or self.image
+        return f.url if f else (self.metadata or {}).get("preview_url") or self.original_url
+
+    def delete_files(self, save=True):
+        """Remove stored files (e.g. on reject) so they stop being publicly served."""
+        for field in ("image", "image_screen"):
+            f = getattr(self, field)
+            if f:
+                f.delete(save=False)
+        if save:
+            self.content_hash = ""
+            self.save(update_fields=["image", "image_screen", "content_hash", "updated_on"])

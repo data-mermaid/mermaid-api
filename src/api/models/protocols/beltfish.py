@@ -3,6 +3,7 @@ import itertools
 import operator as pyoperator
 from decimal import Decimal
 
+from django.contrib.contenttypes.fields import GenericRelation
 from django.contrib.gis.db import models
 from django.contrib.postgres.aggregates import ArrayAgg
 from django.db.models import Avg, F, Max, Q
@@ -326,6 +327,8 @@ class FishGroupingRelationship(models.Model):
 
 
 class FishFamily(FishAttribute):
+    external_refs = GenericRelation("AttributeExternalRef")
+    external_images = GenericRelation("ExternalImage")
     # Caching at the class level
     species_agg = None
     species_agg_timestamp = None
@@ -434,6 +437,8 @@ class FishFamily(FishAttribute):
 
 
 class FishGenus(FishAttribute):
+    external_refs = GenericRelation("AttributeExternalRef")
+    external_images = GenericRelation("ExternalImage")
     # Caching at the class level
     species_agg = None
     species_agg_timestamp = None
@@ -579,6 +584,8 @@ class FishGroupFunction(BaseChoiceModel):
 
 
 class FishSpecies(FishAttribute):
+    external_refs = GenericRelation("AttributeExternalRef")
+    external_images = GenericRelation("ExternalImage")
     LENGTH_TYPES = (
         ("fork length", "fork length"),
         ("standard length", "standard length"),

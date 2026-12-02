@@ -124,3 +124,6 @@ Pipfile.lock
 iac/node_modules/
 iac/package.json
 iac/package-lock.json
+
+# Field guide external-source response cache
+src/.fieldguide_cache/

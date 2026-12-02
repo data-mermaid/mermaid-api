@@ -29,8 +29,8 @@ def _attribute_link(obj):
 
 
 def _thumbnail(obj, height=80):
-    f = obj.image_screen or obj.image
-    src = f.url if f else obj.original_url
+    # Before download this is the source's own display-size image (e.g. WoRMS thumbs ?w=700).
+    src = obj.preview_url
     if not src:
         return "-"
     return format_html('<img src="{}" style="max-height:{}px;max-width:240px">', src, height)
@@ -57,6 +57,21 @@ class PendingChangesFilter(admin.SimpleListFilter):
             return queryset.filter(pending_changes__isnull=False)
         if self.value() == "no":
             return queryset.filter(pending_changes__isnull=True)
+        return queryset
+
+
+class FilesFilter(admin.SimpleListFilter):
+    title = "files"
+    parameter_name = "files"
+
+    def lookups(self, request, model_admin):
+        return (("yes", "Downloaded"), ("no", "Not downloaded"))
+
+    def queryset(self, request, queryset):
+        if self.value() == "yes":
+            return queryset.exclude(image="")
+        if self.value() == "no":
+            return queryset.filter(image="")
         return queryset
 
 
@@ -167,6 +182,8 @@ class AttributeExternalRefAdmin(GenericAttributeAdminMixin, BaseAdmin):
                     ref.external_id = pending["external_id"] or ""
                 if "external_name" in pending:
                     ref.external_name = pending["external_name"] or ""
+                if "notes" in pending:
+                    ref.notes = pending["notes"] or ""
                 if pending.get("match_type"):
                     ref.match_type = pending["match_type"]
                 if "payload" in pending:
@@ -196,12 +213,14 @@ class ExternalImageAdmin(GenericAttributeAdminMixin, BaseAdmin):
         "attribute_link",
         "source",
         "status",
+        "has_files",
+        "missing_upstream",
         "licence",
         "author",
         "source_link",
         "created_on",
     )
-    list_filter = ("status", "source", "licence", "content_type")
+    list_filter = ("status", "source", "licence", FilesFilter, "content_type")
     search_fields = (
         "author",
         "credit",
@@ -211,7 +230,15 @@ class ExternalImageAdmin(GenericAttributeAdminMixin, BaseAdmin):
         "growth_form__name",
     )
     list_select_related = ("content_type",)
-    readonly_fields = ("preview", "attribute_link", "content_hash")
+    # status changes only through the actions, which handle file cleanup and licence checks
+    readonly_fields = (
+        "preview",
+        "attribute_link",
+        "status",
+        "image",
+        "image_screen",
+        "content_hash",
+    )
     exportable_fields = (
         "attribute",
         "content_type",
@@ -227,6 +254,14 @@ class ExternalImageAdmin(GenericAttributeAdminMixin, BaseAdmin):
     )
     actions = ("approve", "reject", "reset_to_pending", *BaseAdmin.actions)
     list_per_page = 50
+
+    @admin.display(boolean=True, description="files")
+    def has_files(self, obj):
+        return bool(obj.image)
+
+    @admin.display(boolean=True, description="missing upstream")
+    def missing_upstream(self, obj):
+        return bool((obj.metadata or {}).get("missing_upstream_since"))
 
     @admin.display(description="image")
     def thumbnail(self, obj):
@@ -254,13 +289,23 @@ class ExternalImageAdmin(GenericAttributeAdminMixin, BaseAdmin):
         )
         self.message_user(request, f"{n} image(s) set to {status}.", messages.SUCCESS)
 
-    @admin.action(description="Approve selected images")
+    @admin.action(description="Approve selected images (files download on the next fetch run)")
     def approve(self, request, queryset):
-        self._set_status(request, queryset, ExternalImage.APPROVED)
+        blocked = [img.pk for img in queryset if not img.is_publishable]
+        if blocked:
+            self.message_user(
+                request,
+                f"{len(blocked)} image(s) not approved: licence not open or withdrawn upstream.",
+                messages.WARNING,
+            )
+        self._set_status(request, queryset.exclude(pk__in=blocked), ExternalImage.APPROVED)
 
-    @admin.action(description="Reject selected images")
+    @admin.action(description="Reject selected images (deletes any stored files)")
     def reject(self, request, queryset):
-        self._set_status(request, queryset, ExternalImage.REJECTED)
+        with transaction.atomic():
+            for img in queryset.exclude(image=""):
+                img.delete_files(save=True)
+            self._set_status(request, queryset, ExternalImage.REJECTED)
 
     @admin.action(description="Reset selected images to pending")
     def reset_to_pending(self, request, queryset):
