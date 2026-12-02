@@ -14,6 +14,7 @@ from ..models import (
     GFCRRevenue,
     Project,
     RestrictedProjectSummarySampleEvent,
+    SampleEvent,
 )
 from ..permissions import AuthenticatedReadOnlyPermission, ProjectDataAdminPermission
 from ..utils.project import (
@@ -54,9 +55,13 @@ def get_biomass_average(protocols_data):
     return beltfish_data.get("biomass_kgha_avg")
 
 
-def get_coral_reef_health(project_id, start_date, end_date):
+def get_project_summary_records(project_id):
     obj = RestrictedProjectSummarySampleEvent.objects.get_or_none(project_id=project_id)
-    recs = obj.records if obj else []
+    return obj.records if obj else []
+
+
+def get_coral_reef_health(project_id, start_date, end_date, records=None):
+    recs = get_project_summary_records(project_id) if records is None else records
 
     benthic_protocols = [
         BENTHIC_LIT,
@@ -198,6 +203,8 @@ class GFCRIndicatorSetSerializer(BaseAPISerializer):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self._cached_profiles = {}
+        self._cached_latest_sample_dates = {}
+        self._cached_summary_records = {}
 
     def validate(self, data):
         instance_title = self.instance.title if self.instance else ""
@@ -227,9 +234,30 @@ class GFCRIndicatorSetSerializer(BaseAPISerializer):
 
     def _get_profiles(self, obj):
         project_id = str(obj.id)
-        if project_id not in self._cached_profiles or self._cached_profiles[project_id] is None:
-            self._cached_profiles[project_id] = get_profiles(obj)
+        if project_id not in self._cached_profiles:
+            self._cached_profiles[project_id] = list(get_profiles(obj).select_related("profile"))
         return self._cached_profiles[project_id]
+
+    def _set_latest_sample_date(self, project):
+        # default_citation uses project.latest_sample_date when present instead of
+        # querying SampleEvent, so look it up once per project and attach it.
+        if hasattr(project, "latest_sample_date"):
+            return
+        project_id = str(project.id)
+        if project_id not in self._cached_latest_sample_dates:
+            self._cached_latest_sample_dates[project_id] = (
+                SampleEvent.objects.filter(site__project=project)
+                .order_by("-sample_date")
+                .values_list("sample_date", flat=True)
+                .first()
+            )
+        project.latest_sample_date = self._cached_latest_sample_dates[project_id]
+
+    def _get_summary_records(self, project_id):
+        project_id = str(project_id)
+        if project_id not in self._cached_summary_records:
+            self._cached_summary_records[project_id] = get_project_summary_records(project_id)
+        return self._cached_summary_records[project_id]
 
     def get_citation_retrieved_text(self, obj):
         return citation_retrieved_text(obj.project.name)
@@ -237,17 +265,23 @@ class GFCRIndicatorSetSerializer(BaseAPISerializer):
     def get_default_citation(self, obj):
         project = obj.project
         profiles = self._get_profiles(project)
+        self._set_latest_sample_date(project)
         return default_citation(project, profiles)
 
     def get_suggested_citation(self, obj):
         project = obj.project
         profiles = self._get_profiles(project)
+        if not (project.user_citation and project.user_citation.strip()):
+            self._set_latest_sample_date(project)
         return f"{suggested_citation(project, profiles)} {citation_retrieved_text(project.name)}"
 
     def to_representation(self, instance):
         ret = super().to_representation(instance)
         hard_coral_median, macro_algae_median, biomass_median = get_coral_reef_health(
-            instance.project_id, instance.f4_start_date, instance.f4_end_date
+            instance.project_id,
+            instance.f4_start_date,
+            instance.f4_end_date,
+            records=self._get_summary_records(instance.project_id),
         )
         ret["f4_1_calc"] = self._single_digit_precision(hard_coral_median)
         ret["f4_2_calc"] = self._single_digit_precision(macro_algae_median)
@@ -265,7 +299,13 @@ class IndicatorSetViewSet(BaseProjectApiViewSet):
         project_id = self.kwargs.get("project_pk")
         if project_id is None:
             return GFCRIndicatorSet.objects.none()
-        return GFCRIndicatorSet.objects.filter(project_id=project_id, project__includes_gfcr=True)
+        return (
+            GFCRIndicatorSet.objects.filter(project_id=project_id, project__includes_gfcr=True)
+            .select_related("project")
+            .prefetch_related(
+                "finance_solutions__investment_sources", "finance_solutions__revenues"
+            )
+        )
 
     def _save_data(self, record, serializer, request, instance=None):
         kwargs = {
@@ -301,7 +341,9 @@ class IndicatorSetViewSet(BaseProjectApiViewSet):
         elif project_pk is None or project is None:
             return Response(status=status.HTTP_404_NOT_FOUND)
 
-        queryset = self.get_queryset()
+        # Drop prefetches: nested data is rewritten below, and a prefetched cache on
+        # the instance would make the response show the old finance solutions.
+        queryset = self.get_queryset().prefetch_related(None)
         if pk:
             try:
                 indicator_set = queryset.get(pk=pk)
