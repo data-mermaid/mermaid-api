@@ -140,8 +140,6 @@ A script that ignores chosen warnings:
 
 Records with errors, or with warnings that were not chosen, stay in Collecting for review in Collect.
 
-An example R script that does this, using mermaidr to sign in: :download:`ignore_warnings.R <_static/examples/ignore_warnings.R>`.
-
 .. _`Collect Record Endpoints`: ./projects.html#projects-project-id-collectrecords
 .. _`collect record's validation endpoint`: ./projects.html#projects-project-id-collectrecords
 .. _`collect record's submit endpoint`: ./projects.html#projects-project-id-collectrecords
