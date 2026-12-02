@@ -11,6 +11,10 @@ from .resources.classification.image import ImageViewSet
 from .resources.classification.label_mapping import LabelMappingViewSet
 from .resources.collect_record import CollectRecordViewSet
 from .resources.contact import contact_mermaid, contact_project_admins
+from .resources.fieldguide import (
+    FieldGuideBenthicAttributeViewSet,
+    FieldGuideGrowthFormViewSet,
+)
 from .resources.fish_belt_transect import FishBeltTransectViewSet
 from .resources.fish_family import FishFamilyViewSet
 from .resources.fish_genus import FishGenusViewSet
@@ -111,6 +115,14 @@ router.register(r"fishfamilies", FishFamilyViewSet, "fishfamily")
 router.register(r"fishgenera", FishGenusViewSet, "fishgenus")
 router.register(r"fishspecies", FishSpeciesViewSet, "fishspecies")
 router.register(r"fishgroupings", FishGroupingViewSet, "fishgrouping")
+
+# field guide (public, read-only)
+router.register(
+    r"fieldguide/benthicattributes",
+    FieldGuideBenthicAttributeViewSet,
+    "fieldguide-benthicattribute",
+)
+router.register(r"fieldguide/growthforms", FieldGuideGrowthFormViewSet, "fieldguide-growthform")
 
 # choices
 router.register(r"choices", ChoiceViewSet, "choice")

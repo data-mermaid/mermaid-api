@@ -1,0 +1,131 @@
+{% extends "admin/base_site.html" %}
+
+{% block extrastyle %}
+{{ block.super }}
+<style>
+  .fg-cols { display: flex; gap: 2em; flex-wrap: wrap; }
+  .fg-box { flex: 1 1 360px; border: 1px solid var(--hairline-color); border-radius: 4px; padding: 1em; }
+  .fg-box h2 { margin-top: 0; }
+  .fg-box dl { margin: 0; }
+  .fg-box dt { font-weight: bold; margin-top: .5em; }
+  .fg-box dd { margin-left: 0; }
+  .fg-status { padding: 1px 6px; border-radius: 3px; font-size: 11px; }
+  .fg-status.auto, .fg-status.pending { background: #fff3cd; color: #664d03; }
+  .fg-status.verified, .fg-status.approved { background: #d1e7dd; color: #0f5132; }
+  .fg-status.rejected { background: #f8d7da; color: #842029; }
+  .fg-warn { padding: .4em .6em; margin: .3em 0; border-radius: 3px; }
+  .fg-warn.check { background: #fff3cd; color: #664d03; }
+  .fg-warn.info { background: var(--darkened-bg); }
+  .fg-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 1em; margin: 1em 0; }
+  .fg-card { border: 1px solid var(--hairline-color); border-radius: 4px; padding: .6em; }
+  .fg-card img { width: 100%; height: 220px; object-fit: contain; background: #000; display: block; }
+  .fg-card label { display: block; font-weight: bold; margin: .5em 0; cursor: pointer; }
+  .fg-card.blocked { opacity: .6; }
+  .fg-small { font-size: 11px; color: var(--body-quiet-color); }
+  .fg-actions { position: sticky; bottom: 0; background: var(--body-bg); padding: 1em 0; border-top: 1px solid var(--hairline-color); }
+  .fg-actions input[type=submit] { margin-right: .6em; }
+  .fg-actions .verify { background: #198754; }
+  .fg-actions .reject { background: #b02a37; }
+  pre.fg-notes { white-space: pre-wrap; font-size: 11px; }
+</style>
+{% endblock %}
+
+{% block breadcrumbs %}
+<div class="breadcrumbs">
+  <a href="{% url 'admin:index' %}">Home</a>
+  &rsaquo; <a href="{% url 'admin:api_attributeexternalref_changelist' %}">Attribute external refs</a>
+  &rsaquo; <a href="{{ queue_url }}">Review queue</a>
+  &rsaquo; {{ attribute.name }}
+</div>
+{% endblock %}
+
+{% block content %}
+<form method="post">
+{% csrf_token %}
+{% for k, v in filters.items %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
+
+<div class="fg-cols">
+  <div class="fg-box">
+    <h2>MERMAID</h2>
+    <dl>
+      <dt>Name</dt><dd><a href="{{ attribute_admin_url }}">{{ attribute.name }}</a></dd>
+      <dt>Parents</dt><dd>{% for p in lineage %}{{ p.name }}{% if not forloop.last %} › {% endif %}{% empty %}-{% endfor %}</dd>
+      <dt>Regions</dt><dd>{{ regions|default:"-" }}</dd>
+      <dt>Confirmed points</dt><dd>{{ points }}</dd>
+      {% if attribute.notes %}<dt>Notes</dt><dd>{{ attribute.notes }}</dd>{% endif %}
+    </dl>
+  </div>
+
+  {% for ref in refs %}
+  <div class="fg-box">
+    <h2>
+      {{ ref.obj.get_source_display }}
+      <span class="fg-status {{ ref.obj.status }}">{{ ref.obj.status }}</span>
+    </h2>
+    {% for sev, text in ref.warnings %}<div class="fg-warn {{ sev }}">{% if sev == "check" %}&#9888; {% endif %}{{ text }}</div>{% endfor %}
+    <dl>
+      <dt>Match</dt><dd>{{ ref.obj.get_match_type_display }}</dd>
+      {% if ref.obj.external_id %}
+        <dt>Name</dt>
+        <dd>
+          <a href="{{ ref.payload.url }}" target="_blank" rel="noopener noreferrer">{{ ref.obj.external_name }}</a>
+          {{ ref.record.authority }} ({{ ref.record.rank }}, {{ ref.obj.external_id }})
+        </dd>
+        <dt>Classification</dt><dd>{{ ref.classification|default:"-" }}</dd>
+        {% if ref.vernaculars %}<dt>English names</dt><dd>{{ ref.vernaculars }}</dd>{% endif %}
+      {% endif %}
+      {% if ref.obj.verified_by %}<dt>Reviewed</dt><dd>{{ ref.obj.verified_by }}, {{ ref.obj.verified_on|date:"Y-m-d" }}</dd>{% endif %}
+    </dl>
+    <details>
+      <summary class="fg-small">Matcher notes</summary>
+      <pre class="fg-notes">{{ ref.obj.notes }}</pre>
+    </details>
+    <p class="fg-small"><a href="{% url 'admin:api_attributeexternalref_change' ref.obj.pk %}">Edit reference</a></p>
+  </div>
+  {% empty %}
+  <div class="fg-box"><h2>External data</h2><p>Not fetched yet.</p></div>
+  {% endfor %}
+</div>
+
+{% if has_pending_changes %}
+  <p>
+    Upstream data has changed since this was reviewed.
+    <button type="submit" name="decision" value="accept_changes">Accept upstream changes</button>
+    <button type="submit" name="decision" value="discard_changes">Discard them</button>
+  </p>
+{% endif %}
+
+<h2>Images ({{ images|length }})</h2>
+{% if images %}
+  <p class="fg-small">Ticked images are approved when you verify; unticked ones are rejected (and any stored files deleted). Approved files download on the next <code>fetch_external_attribute_data --images-only</code> run.</p>
+  <div class="fg-grid">
+  {% for im in images %}
+    <div class="fg-card {% if not im.publishable %}blocked{% endif %}">
+      <a href="{{ im.obj.source_page_url }}" target="_blank" rel="noopener noreferrer"><img src="{{ im.obj.preview_url }}" alt="" loading="lazy"></a>
+      <label>
+        <input type="checkbox" name="approve" value="{{ im.obj.pk }}" {% if im.checked %}checked{% endif %} {% if not im.publishable %}disabled{% endif %}>
+        Approve
+        <span class="fg-status {{ im.obj.status }}">{{ im.obj.status }}</span>
+      </label>
+      <div>{{ im.meta.title|default:"" }}</div>
+      <div class="fg-small">
+        {{ im.obj.author|default:"Unknown author" }} · {{ im.obj.licence|default:"no licence" }}{% if not im.publishable %} (can't be approved){% endif %}
+        {% if im.meta.missing_upstream_since %}<br>&#9888; No longer in the source gallery{% endif %}
+      </div>
+    </div>
+  {% endfor %}
+  </div>
+{% else %}
+  <p class="fg-small">No candidate images.</p>
+{% endif %}
+
+<div class="fg-actions">
+  {% if refs %}
+    <button type="submit" name="decision" value="verify" class="button verify">{% if only_none %}Confirm no match{% else %}Verify match{% if images %} and save images{% endif %}{% endif %} &amp; next</button>
+    {% if not only_none %}<button type="submit" name="decision" value="reject" class="button reject">Reject match &amp; next</button>{% endif %}
+  {% endif %}
+  <button type="submit" name="decision" value="skip" class="button">Skip</button>
+  <a href="{{ queue_url }}">Back to queue</a>
+</div>
+</form>
+{% endblock %}

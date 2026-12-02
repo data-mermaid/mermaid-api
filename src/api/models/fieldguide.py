@@ -4,7 +4,7 @@ from django.conf import settings
 from django.contrib.contenttypes.fields import GenericForeignKey
 from django.contrib.contenttypes.models import ContentType
 from django.core.files.storage import FileSystemStorage
-from django.db import models
+from django.db import models, transaction
 from storages.backends.s3 import S3Storage
 
 from .base import BaseModel
@@ -160,11 +160,17 @@ class ExternalImage(AttributeGenericMixin, BaseModel):
         return f.url if f else (self.metadata or {}).get("preview_url") or self.original_url
 
     def delete_files(self, save=True):
-        """Remove stored files (e.g. on reject) so they stop being publicly served."""
+        """Remove stored files (e.g. on reject) so they stop being publicly served.
+
+        The fields clear now; the files are deleted only once the transaction commits, so a
+        rollback doesn't leave rows pointing at deleted files.
+        """
         for field in ("image", "image_screen"):
             f = getattr(self, field)
             if f:
-                f.delete(save=False)
+                storage, name = f.storage, f.name
+                transaction.on_commit(lambda s=storage, n=name: s.delete(n))
+                setattr(self, field, "")
         if save:
             self.content_hash = ""
             self.save(update_fields=["image", "image_screen", "content_hash", "updated_on"])

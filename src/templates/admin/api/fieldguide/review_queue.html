@@ -1,0 +1,114 @@
+{% extends "admin/base_site.html" %}
+
+{% block extrastyle %}
+{{ block.super }}
+<style>
+  .fg-filters { display: flex; gap: 1em; align-items: center; flex-wrap: wrap; margin: 0 0 1em; }
+  .fg-filters .tabs a { margin-right: .8em; }
+  .fg-filters .tabs a.on { font-weight: bold; text-decoration: underline; }
+  table.fg-queue { width: 100%; }
+  table.fg-queue td { vertical-align: top; }
+  .fg-status { padding: 1px 6px; border-radius: 3px; font-size: 11px; }
+  .fg-status.auto { background: #fff3cd; color: #664d03; }
+  .fg-status.verified { background: #d1e7dd; color: #0f5132; }
+  .fg-status.rejected { background: #f8d7da; color: #842029; }
+  .fg-check { color: #b45309; }
+  .fg-muted { color: var(--body-quiet-color); }
+</style>
+{% endblock %}
+
+{% block breadcrumbs %}
+<div class="breadcrumbs">
+  <a href="{% url 'admin:index' %}">Home</a>
+  &rsaquo; <a href="{% url 'admin:api_attributeexternalref_changelist' %}">Attribute external refs</a>
+  &rsaquo; Review queue
+</div>
+{% endblock %}
+
+{% block content %}
+<div class="fg-filters">
+  <span class="tabs">
+    {% for key, label in shows %}
+      <a href="?show={{ key }}{% if filter_qs %}&amp;{{ filter_qs }}{% endif %}" class="{% if key == show %}on{% endif %}">{{ label }}</a>
+    {% endfor %}
+  </span>
+  <form method="get">
+    <input type="hidden" name="show" value="{{ show }}">
+    <input type="text" name="q" value="{{ filters.q }}" placeholder="Attribute name">
+    <select name="match_type">
+      <option value="">Any match type</option>
+      {% for value, label in match_types %}
+        <option value="{{ value }}" {% if value == filters.match_type %}selected{% endif %}>{{ label }}</option>
+      {% endfor %}
+    </select>
+    <input type="submit" value="Filter">
+  </form>
+</div>
+
+<p>
+  {{ total }} attribute(s), most confirmed points first.
+  {% if page.object_list %}
+    <a href="{% url 'admin:api_fieldguide_review_benthic' page.object_list.0.attribute.pk %}{% if filter_qs %}?{{ filter_qs }}{% endif %}"><strong>Start reviewing &rarr;</strong></a>
+  {% endif %}
+</p>
+
+<form method="post">
+  {% csrf_token %}
+  <table class="fg-queue">
+    <thead>
+      <tr>
+        <th title="Plain exact matches with nothing to check can be verified in bulk">Bulk</th>
+        <th>Attribute</th>
+        <th>Parent</th>
+        <th>Match</th>
+        <th>Ref status</th>
+        <th>Check</th>
+        <th>Images (pending / approved / rejected)</th>
+        <th>Confirmed points</th>
+      </tr>
+    </thead>
+    <tbody>
+    {% for row in page.object_list %}
+      <tr>
+        <td>{% if row.clean %}<input type="checkbox" name="verify" value="{{ row.attribute.pk }}">{% endif %}</td>
+        <td><a href="{% url 'admin:api_fieldguide_review_benthic' row.attribute.pk %}{% if filter_qs %}?{{ filter_qs }}{% endif %}">{{ row.attribute.name }}</a></td>
+        <td class="fg-muted">{{ row.attribute.parent.name|default:"-" }}</td>
+        <td>
+          {% for ref in row.refs %}
+            {{ ref.get_match_type_display }}{% if ref.external_name and ref.external_name != row.attribute.name %}: <em>{{ ref.external_name }}</em>{% endif %}<br>
+          {% empty %}<span class="fg-muted">not fetched</span>{% endfor %}
+        </td>
+        <td>{% for ref in row.refs %}<span class="fg-status {{ ref.status }}">{{ ref.status }}</span> {% endfor %}</td>
+        <td>
+          {% for sev, text in row.warnings %}
+            {% if sev == "check" %}<div class="fg-check">&#9888; {{ text }}</div>{% else %}<div class="fg-muted">{{ text }}</div>{% endif %}
+          {% endfor %}
+        </td>
+        <td>{{ row.images.pending|default:0 }} / {{ row.images.approved|default:0 }} / {{ row.images.rejected|default:0 }}</td>
+        <td>{{ row.points }}</td>
+      </tr>
+    {% empty %}
+      <tr><td colspan="8">Nothing here.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% if clean_count %}
+    <p>
+      <input type="submit" value="Verify ticked references">
+      <span class="fg-muted">
+        Only plain exact matches with nothing to check can be ticked ({{ clean_count }} in this list).
+        Images are not changed: review them on each attribute's page.
+        Exact matches can still be wrong in a region (e.g. Favia), so untick anything you're unsure of.
+      </span>
+    </p>
+  {% endif %}
+</form>
+
+{% if page.paginator.num_pages > 1 %}
+<p class="paginator">
+  {% if page.has_previous %}<a href="?show={{ show }}&amp;page={{ page.previous_page_number }}{% if filter_qs %}&amp;{{ filter_qs }}{% endif %}">&larr; previous</a>{% endif %}
+  page {{ page.number }} of {{ page.paginator.num_pages }}
+  {% if page.has_next %}<a href="?show={{ show }}&amp;page={{ page.next_page_number }}{% if filter_qs %}&amp;{{ filter_qs }}{% endif %}">next &rarr;</a>{% endif %}
+</p>
+{% endif %}
+{% endblock %}
