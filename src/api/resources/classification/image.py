@@ -1,3 +1,5 @@
+import uuid
+
 from django.conf import settings
 from django.db import transaction
 from django.db.models import Q
@@ -10,8 +12,10 @@ from ...exceptions import check_uuid
 from ...models import (
     BENTHICPQT_PROTOCOL,
     Annotation,
+    BenthicAttribute,
     ClassificationStatus,
     CollectRecord,
+    GrowthForm,
     Image,
     ObsBenthicPhotoQuadrat,
     Point,
@@ -28,7 +32,6 @@ from ..base import (
     BaseProjectApiViewSet,
 )
 from ..mixins import DynamicFieldsMixin
-from .annotation import SaveAnnotationSerializer
 from .classification_status import ClassificationStatusSerializer
 from .point import PointSerializer
 
@@ -355,6 +358,107 @@ class ImageViewSet(BaseProjectApiViewSet):
             and instance.is_confirmed == is_confirmed
         )
 
+    def _parse_related_id(self, annotation_data, field_name, required):
+        # Mirrors DRF PrimaryKeyRelatedField's empty/type errors so bad ids are a 400.
+        if required and field_name not in annotation_data:
+            raise ValidationError({field_name: ["This field is required."]})
+        value = annotation_data.get(field_name)
+        if value in (None, ""):
+            if required:
+                raise ValidationError({field_name: ["This field may not be null."]})
+            return None
+        try:
+            return uuid.UUID(str(value))
+        except (TypeError, ValueError, AttributeError):
+            raise ValidationError(
+                {
+                    field_name: [
+                        f"Incorrect type. Expected pk value, received {type(value).__name__}."
+                    ]
+                }
+            )
+
+    def _check_related_ids_exist(self, field_name, ids, instances_by_id):
+        for pk in ids:
+            if pk not in instances_by_id:
+                raise ValidationError({field_name: [f'Invalid pk "{pk}" - object does not exist.']})
+
+    def _save_user_annotations(self, pending, profile):
+        # pending: [(existing Annotation or None, Point, submitted annotation dict)].
+        # Validate and write all user annotations together so the query count
+        # doesn't grow with the number of annotations.
+        if not pending:
+            return
+
+        parsed = []
+        for instance, point, annotation_data in pending:
+            if instance is None and serializers.BooleanField().run_validation(
+                annotation_data.get("is_machine_created") or False
+            ):
+                raise ValidationError("Machine generated annotations can not be created.")
+            benthic_attribute_id = self._parse_related_id(
+                annotation_data, "benthic_attribute", required=True
+            )
+            growth_form_id = self._parse_related_id(annotation_data, "growth_form", required=False)
+            is_confirmed = serializers.BooleanField().run_validation(
+                annotation_data.get("is_confirmed") or False
+            )
+            parsed.append((instance, point, benthic_attribute_id, growth_form_id, is_confirmed))
+
+        benthic_attribute_ids = {p[2] for p in parsed}
+        growth_form_ids = {p[3] for p in parsed if p[3] is not None}
+        benthic_attributes = BenthicAttribute.objects.in_bulk(benthic_attribute_ids)
+        growth_forms = GrowthForm.objects.in_bulk(growth_form_ids) if growth_form_ids else {}
+        self._check_related_ids_exist(
+            "benthic_attribute", benthic_attribute_ids, benthic_attributes
+        )
+        self._check_related_ids_exist("growth_form", growth_form_ids, growth_forms)
+
+        now = timezone.now()  # bulk_update skips auto_now
+        to_create = []
+        to_update = []
+        for instance, point, benthic_attribute_id, growth_form_id, is_confirmed in parsed:
+            benthic_attribute = benthic_attributes[benthic_attribute_id]
+            growth_form = growth_forms[growth_form_id] if growth_form_id is not None else None
+            if instance is None:
+                to_create.append(
+                    Annotation(
+                        point=point,
+                        benthic_attribute=benthic_attribute,
+                        growth_form=growth_form,
+                        is_confirmed=is_confirmed,
+                        score=100,
+                        classifier=None,
+                        created_by=profile,
+                        updated_by=profile,
+                    )
+                )
+            else:
+                instance.benthic_attribute = benthic_attribute
+                instance.growth_form = growth_form
+                instance.is_confirmed = is_confirmed
+                instance.score = 100
+                instance.classifier = None
+                instance.updated_by = profile
+                instance.updated_on = now
+                to_update.append(instance)
+
+        if to_create:
+            Annotation.objects.bulk_create(to_create)
+        if to_update:
+            Annotation.objects.bulk_update(
+                to_update,
+                [
+                    "benthic_attribute",
+                    "growth_form",
+                    "is_confirmed",
+                    "score",
+                    "classifier",
+                    "updated_by",
+                    "updated_on",
+                ],
+            )
+
     def partial_update(self, request, pk, *args, **kwargs):
         data = request.data
         qs = self.limit_to_project(request, pk, *args, **kwargs)
@@ -383,6 +487,7 @@ class ImageViewSet(BaseProjectApiViewSet):
 
             to_confirm_ids = []
             to_unconfirm_ids = []
+            pending_user_annotations = []
 
             for point_data in points:
                 point, annotations = self._get_validated_annotations(point_data, points_by_id)
@@ -408,12 +513,9 @@ class ImageViewSet(BaseProjectApiViewSet):
                     ):
                         continue
 
-                    anno_serializer = SaveAnnotationSerializer(
-                        instance=anno_instance, data=annotation_data, context=context
-                    )
-                    anno_serializer.is_valid(raise_exception=True)
-                    anno_serializer.save(point=point)
+                    pending_user_annotations.append((anno_instance, point, annotation_data))
 
+            self._save_user_annotations(pending_user_annotations, request.user.profile)
             self._save_machine_annotation_confirmations(to_confirm_ids, to_unconfirm_ids)
 
         updated_image_record = qs.get(id=pk)

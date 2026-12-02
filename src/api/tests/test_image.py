@@ -5,8 +5,9 @@ from unittest.mock import patch
 import pytest
 from django.core.files.base import ContentFile
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.db import transaction
+from django.db import connection, transaction
 from django.test import override_settings
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from api.models import Annotation, CollectRecord, Image, Point
@@ -237,6 +238,129 @@ def test_edit_machine_annotation(
             assert anno["is_confirmed"] is True
         elif anno_id_2 == anno["id"]:
             assert anno["is_confirmed"] is False
+
+
+def _user_annotations_payload(user_annotations, benthic_attribute, growth_form, new_attribute):
+    # Change each existing user annotation and add one new user annotation per point.
+    return {
+        "points": [
+            {
+                "id": str(anno.point_id),
+                "annotations": [
+                    {
+                        "id": str(anno.id),
+                        "benthic_attribute": str(benthic_attribute.pk),
+                        "growth_form": str(growth_form.pk),
+                        "is_confirmed": True,
+                    },
+                    {
+                        "benthic_attribute": str(new_attribute.pk),
+                        "growth_form": None,
+                        "is_confirmed": False,
+                    },
+                ],
+            }
+            for anno in user_annotations
+        ]
+    }
+
+
+def test_patch_user_annotations_query_count_is_constant(
+    db_setup,
+    api_client1,
+    profile1,
+    project1,
+    image,
+    benthic_attribute_1,
+    benthic_attribute_2,
+    benthic_attribute_3,
+    benthic_attribute_4,
+    growth_form1,
+    django_assert_max_num_queries,
+):
+    num_points = 12
+    user_annotations = [
+        Annotation.objects.create(
+            point=Point.objects.create(image=image, row=i, column=i),
+            benthic_attribute=benthic_attribute_1,
+            is_confirmed=False,
+        )
+        for i in range(num_points)
+    ]
+    url = reverse("image-detail", kwargs={"project_pk": str(project1.pk), "pk": str(image.pk)})
+
+    # Warm up one-off per-process lookups so the baseline only counts per-request work.
+    payload = _user_annotations_payload(
+        user_annotations[:1], benthic_attribute_2, growth_form1, benthic_attribute_4
+    )
+    assert api_client1.patch(url, payload, format="json").status_code == 200
+
+    payload = _user_annotations_payload(
+        user_annotations[:1], benthic_attribute_3, growth_form1, benthic_attribute_4
+    )
+    with CaptureQueriesContext(connection) as ctx:
+        assert api_client1.patch(url, payload, format="json").status_code == 200
+    num_queries_1x = len(ctx.captured_queries)
+
+    payload = _user_annotations_payload(
+        user_annotations, benthic_attribute_2, growth_form1, benthic_attribute_4
+    )
+    with django_assert_max_num_queries(num_queries_1x):
+        response = api_client1.patch(url, payload, format="json")
+    assert response.status_code == 200
+
+    for anno in user_annotations:
+        saved = list(Annotation.objects.filter(point_id=anno.point_id, is_machine_created=False))
+        assert len(saved) == 2
+        changed = next(a for a in saved if a.id == anno.id)
+        assert changed.benthic_attribute_id == benthic_attribute_2.pk
+        assert changed.growth_form_id == growth_form1.pk
+        assert changed.is_confirmed is True
+        assert changed.score == 100
+        assert changed.classifier_id is None
+        assert changed.updated_by_id == profile1.pk
+        assert changed.updated_on > anno.updated_on
+        created = next(a for a in saved if a.id != anno.id)
+        assert created.benthic_attribute_id == benthic_attribute_4.pk
+        assert created.growth_form_id is None
+        assert created.is_confirmed is False
+        assert created.score == 100
+        assert created.classifier_id is None
+        assert created.created_by_id == profile1.pk
+        assert created.updated_by_id == profile1.pk
+
+
+@pytest.mark.parametrize(
+    "bad_fields,error_field",
+    [
+        ({"benthic_attribute": "00000000-0000-0000-0000-000000000000"}, "benthic_attribute"),
+        ({"benthic_attribute": "not-a-uuid"}, "benthic_attribute"),
+        ({"benthic_attribute": None}, "benthic_attribute"),
+        ({"growth_form": "00000000-0000-0000-0000-000000000000"}, "growth_form"),
+        ({"is_machine_created": True}, None),
+    ],
+)
+def test_patch_user_annotation_invalid_data(
+    db_setup,
+    api_client1,
+    project1,
+    image,
+    point,
+    benthic_attribute_1,
+    bad_fields,
+    error_field,
+):
+    url = reverse("image-detail", kwargs={"project_pk": str(project1.pk), "pk": str(image.pk)})
+    annotation = {"benthic_attribute": str(benthic_attribute_1.pk), "is_confirmed": False}
+    annotation.update(bad_fields)
+    payload = {"points": [{"id": str(point.pk), "annotations": [annotation]}]}
+
+    response = api_client1.patch(url, payload, format="json")
+
+    assert response.status_code == 400
+    if error_field:
+        assert error_field in response.json()
+    assert not Annotation.objects.filter(point=point).exists()
 
 
 @override_settings(MAX_IMAGE_FILE_SIZE=10)
