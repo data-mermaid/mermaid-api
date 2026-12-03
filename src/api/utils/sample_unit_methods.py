@@ -4,6 +4,7 @@ from django.db import transaction
 
 from ..mocks import MockRequest
 from ..models import AuditRecord
+from .related import defer_project_save, defer_project_updated_on
 
 
 def get_project(obj, keys):
@@ -75,10 +76,13 @@ def create_audit_record(profile, event_type, record):
 @transaction.atomic
 def edit_transect_method(serializer_class, collect_record_owner, request, pk, protocol):
     instance = serializer_class.Meta.model.objects.get(id=pk)
-    collect_record = transect_method_to_collect_record(
-        serializer_class, instance, collect_record_owner, protocol
-    )
-    create_audit_record(request.user.profile, AuditRecord.EDIT_RECORD_EVENT_TYPE, instance)
-    instance.delete()
+    # Save the project once, not once per cascaded observation/observer row.
+    with defer_project_updated_on():
+        defer_project_save(get_project(instance, instance.project_lookup.split("__")))
+        collect_record = transect_method_to_collect_record(
+            serializer_class, instance, collect_record_owner, protocol
+        )
+        create_audit_record(request.user.profile, AuditRecord.EDIT_RECORD_EVENT_TYPE, instance)
+        instance.delete()
 
     return collect_record
