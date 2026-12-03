@@ -7,9 +7,12 @@ from api.models import (
     AuditRecord,
     AuthUser,
     BeltFish,
+    BenthicPIT,
     CollectRecord,
+    ObsBenthicPIT,
     Observer,
     Profile,
+    Project,
     Revision,
 )
 
@@ -319,3 +322,54 @@ def test_delete_sample_unit_method_already_deleted_returns_404(
 
     assert response.status_code == 404
     assert not AuditRecord.objects.filter(record_id=belt_fish1.pk).exists()
+
+
+def _project_updates(queries):
+    return [q for q in queries.captured_queries if q["sql"].startswith('UPDATE "project"')]
+
+
+@pytest.fixture
+def benthic_pit_with_many_obs(db, benthic_pit1, observer_benthic_pit1, benthic_attribute_1a):
+    ObsBenthicPIT.objects.bulk_create(
+        ObsBenthicPIT(benthicpit=benthic_pit1, attribute=benthic_attribute_1a, interval=i)
+        for i in range(1, 51)
+    )
+    return benthic_pit1
+
+
+def test_edit_sample_unit_method_saves_project_once(
+    db_setup, api_client1, project1, profile1, benthic_pit_with_many_obs
+):
+    url = reverse(
+        "benthicpittransectmethod-edit",
+        kwargs={"project_pk": str(project1.pk), "pk": str(benthic_pit_with_many_obs.pk)},
+    )
+    updated_on = Project.objects.get(pk=project1.pk).updated_on
+
+    with CaptureQueriesContext(connection) as queries:
+        response = api_client1.put(url, {"profile": str(profile1.pk)}, format="json")
+
+    assert response.status_code == 200
+    assert not BenthicPIT.objects.filter(pk=benthic_pit_with_many_obs.pk).exists()
+    assert not ObsBenthicPIT.objects.filter(benthicpit=benthic_pit_with_many_obs).exists()
+    assert len(_project_updates(queries)) == 1
+    assert Project.objects.get(pk=project1.pk).updated_on > updated_on
+
+
+def test_delete_sample_unit_method_saves_project_once(
+    db_setup, api_client1, project1, benthic_pit_with_many_obs
+):
+    url = reverse(
+        "benthicpittransectmethod-detail",
+        kwargs={"project_pk": str(project1.pk), "pk": str(benthic_pit_with_many_obs.pk)},
+    )
+    updated_on = Project.objects.get(pk=project1.pk).updated_on
+
+    with CaptureQueriesContext(connection) as queries:
+        response = api_client1.delete(url)
+
+    assert response.status_code == 204
+    assert not BenthicPIT.objects.filter(pk=benthic_pit_with_many_obs.pk).exists()
+    assert not ObsBenthicPIT.objects.filter(benthicpit=benthic_pit_with_many_obs).exists()
+    assert len(_project_updates(queries)) == 1
+    assert Project.objects.get(pk=project1.pk).updated_on > updated_on
