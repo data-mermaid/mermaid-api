@@ -1,6 +1,6 @@
 auth0-python==6.0.0
 boto3==1.43.51
-Django==5.2.16
+Django==5.2.17
 djangorestframework==3.17.1
 djangorestframework-gis==1.2.1
 django-extensions==4.1
