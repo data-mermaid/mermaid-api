@@ -1,10 +1,3 @@
-"""Card 2293: three Django-admin permission/integrity gaps (security audit under 2231).
-
-1. bulk_notification_view ran for any staff user, ignoring the Notification add permission.
-2. ManagementAdmin.delete_view reassigned sample events before super() enforced delete permission.
-3. The delete replacement was accepted from any project.
-"""
-
 import pytest
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Permission
@@ -41,16 +34,20 @@ def client_staff_view_only(db):
     return client
 
 
-def test_bulk_notification_requires_add_permission(db, client_staff_view_only, project1):
+def _members(project, n=2):
     members = [
         Profile.objects.create(
             email=f"vt2293-{i}@example.invalid", first_name="n", last_name=str(i)
         )
-        for i in range(2)
+        for i in range(n)
     ]
     for m in members:
-        ProjectProfile.objects.create(project=project1, profile=m, role=ProjectProfile.READONLY)
+        ProjectProfile.objects.create(project=project, profile=m, role=ProjectProfile.READONLY)
+    return members
 
+
+def test_bulk_notification_requires_add_permission(db, client_staff_view_only, project1):
+    _members(project1)
     before = Notification.objects.count()
     resp = client_staff_view_only.post(
         "/admin/api/notification/bulk_notification/",
@@ -58,6 +55,21 @@ def test_bulk_notification_requires_add_permission(db, client_staff_view_only, p
     )
     assert resp.status_code == 403
     assert Notification.objects.count() == before
+
+
+def test_bulk_notification_allowed_with_add_permission(db, project1):
+    user = _staff(["view_notification", "add_notification"])
+    client = Client()
+    client.force_login(user)
+    members = _members(project1)
+
+    before = Notification.objects.count()
+    resp = client.post(
+        "/admin/api/notification/bulk_notification/",
+        {"title": "vt2293", "status": "info", "description": "x", "project": str(project1.pk)},
+    )
+    assert resp.status_code == 200
+    assert Notification.objects.count() == before + len(members)
 
 
 def _sample_event(project, management, country1, reef_type1, reef_zone1, reef_exposure1):
@@ -101,12 +113,57 @@ def test_delete_view_rejects_cross_project_replacement(
     foreign = Management.objects.create(name="vt2293-B", project=project2)  # different project
     se = _sample_event(project1, mgmt, country1, reef_type1, reef_zone1, reef_exposure1)
 
-    client.post(
+    resp = client.post(
         f"/admin/api/management/{mgmt.pk}/delete/",
         {"replacement_obj": str(foreign.pk), "post": "yes"},
     )
+    assert resp.status_code == 302
+    assert resp.url == f"/admin/api/management/{mgmt.pk}/delete/"
     se.refresh_from_db()
     assert se.management_id == mgmt.id  # cross-project replacement rejected, not applied
+    assert Management.objects.filter(pk=mgmt.pk).exists()
+
+
+def test_delete_view_rejects_self_as_replacement(
+    db, project1, country1, reef_type1, reef_zone1, reef_exposure1
+):
+    user = _staff(["view_management", "delete_management"])
+    client = Client()
+    client.force_login(user)
+
+    mgmt = Management.objects.create(name="vt2293-A", project=project1)
+    se = _sample_event(project1, mgmt, country1, reef_type1, reef_zone1, reef_exposure1)
+
+    resp = client.post(
+        f"/admin/api/management/{mgmt.pk}/delete/",
+        {"replacement_obj": str(mgmt.pk), "post": "yes"},  # itself
+    )
+    assert resp.status_code == 302
+    assert resp.url == f"/admin/api/management/{mgmt.pk}/delete/"
+    se.refresh_from_db()
+    assert se.management_id == mgmt.id
+    assert Management.objects.filter(pk=mgmt.pk).exists()
+
+
+def test_delete_view_replaces_and_deletes_on_valid_request(
+    db, project1, country1, reef_type1, reef_zone1, reef_exposure1
+):
+    user = _staff(["view_management", "delete_management"])
+    client = Client()
+    client.force_login(user)
+
+    mgmt = Management.objects.create(name="vt2293-A", project=project1)
+    replacement = Management.objects.create(name="vt2293-A2", project=project1)
+    se = _sample_event(project1, mgmt, country1, reef_type1, reef_zone1, reef_exposure1)
+
+    resp = client.post(
+        f"/admin/api/management/{mgmt.pk}/delete/",
+        {"replacement_obj": str(replacement.pk), "post": "yes"},
+    )
+    assert resp.status_code == 302
+    assert not Management.objects.filter(pk=mgmt.pk).exists()  # deleted
+    se.refresh_from_db()
+    assert se.management_id == replacement.pk  # reassigned to the replacement
 
 
 def _collect_record(project, mgmt):
@@ -121,8 +178,6 @@ def _collect_record(project, mgmt):
 
 
 def test_delete_view_rejecting_replacement_keeps_management_with_crs_only(db, project1, project2):
-    # A management referenced only by collect records (no SampleEvent PROTECT) must not be
-    # deleted when the replacement is rejected; otherwise the CRs are orphaned.
     user = _staff(["view_management", "delete_management"])
     client = Client()
     client.force_login(user)
@@ -131,18 +186,17 @@ def test_delete_view_rejecting_replacement_keeps_management_with_crs_only(db, pr
     foreign = Management.objects.create(name="vt2293-B", project=project2)
     cr = _collect_record(project1, mgmt)
 
-    client.post(
+    resp = client.post(
         f"/admin/api/management/{mgmt.pk}/delete/",
         {"replacement_obj": str(foreign.pk), "post": "yes"},
     )
+    assert resp.status_code == 302
     assert Management.objects.filter(pk=mgmt.pk).exists()  # not deleted
     cr.refresh_from_db()
     assert cr.data["sample_event"]["management"] == str(mgmt.pk)  # not reassigned
 
 
 def test_delete_view_requires_replacement_when_only_crs_exist(db, project1):
-    # With no replacement and no SampleEvent, a CR-referenced management must not be
-    # deleted and its CRs must not be blanked to "".
     user = _staff(["view_management", "delete_management"])
     client = Client()
     client.force_login(user)
@@ -150,10 +204,11 @@ def test_delete_view_requires_replacement_when_only_crs_exist(db, project1):
     mgmt = Management.objects.create(name="vt2293-A", project=project1)
     cr = _collect_record(project1, mgmt)
 
-    client.post(
+    resp = client.post(
         f"/admin/api/management/{mgmt.pk}/delete/",
         {"replacement_obj": "", "post": "yes"},
     )
+    assert resp.status_code == 302
     assert Management.objects.filter(pk=mgmt.pk).exists()  # not deleted
     cr.refresh_from_db()
     assert cr.data["sample_event"]["management"] == str(mgmt.pk)  # not blanked

@@ -365,15 +365,11 @@ class ManagementAdmin(BaseAdmin):
         if sample_events:
             extra_context.update({"objects_that_use": sample_events})
 
-        # Only reassign sample events/collect records once the caller is actually allowed
-        # to delete this management; the reassignment used to run before super()'s delete
-        # permission check, so a denied delete still moved the data (card 2293/2231).
+        # Check delete permission here: super() only enforces it after the reassignment below.
         if request.method == "POST" and self.has_delete_permission(request, obj):
             replacement_obj = request.POST.get("replacement_obj")
 
-            # A replacement is required whenever anything references this management -
-            # sample events OR collect records. Without it the loop below would blank the
-            # collect records' management to ""/None, silently losing it (card 2291/2231).
+            # Collect records need a replacement too, or the loop below blanks their management.
             needs_replacement = atleast_one_se or crs.exists()
             if (replacement_obj is None or replacement_obj == "") and needs_replacement:
                 self.message_user(
@@ -382,17 +378,14 @@ class ManagementAdmin(BaseAdmin):
                     "using this object.",
                     level=messages.ERROR,
                 )
-                # Re-show the confirmation page instead of falling through to super()'s
-                # POST handler, which would delete the object anyway when nothing PROTECTs
-                # it, orphaning the collect records (card 2293/2231).
+                # Don't fall through: super() would delete a management only collect records reference.
                 return HttpResponseRedirect(request.path)
 
-            # The replacement must belong to the same project; it was taken from POST and
-            # applied with no scope, so a management from another project could be set
-            # (card 2293/2231).
             if (
                 replacement_obj
-                and not Management.objects.filter(pk=replacement_obj, project=obj.project).exists()
+                and not Management.objects.filter(pk=replacement_obj, project=obj.project)
+                .exclude(pk=obj.pk)
+                .exists()
             ):
                 self.message_user(
                     request,
@@ -401,9 +394,7 @@ class ManagementAdmin(BaseAdmin):
                 )
                 return HttpResponseRedirect(request.path)
 
-            # Reassign and delete atomically so a failed/blocked delete does not leave the
-            # sample events and collect records pointing at the replacement while the
-            # management survives (card 2291/2231).
+            # One transaction, so an error in the delete rolls back the reassignment.
             with transaction.atomic():
                 for cr in crs:
                     if "sample_event" in cr.data and "management" in cr.data["sample_event"]:
@@ -553,8 +544,7 @@ class NotificationAdmin(BaseAdmin):
         return custom_urls + urls
 
     def bulk_notification_view(self, request):
-        # admin_view only checks is_staff, so without this any staff user could create
-        # notifications regardless of the Notification add permission (card 2293/2231).
+        # admin_view only checks is_staff, so enforce the Notification add permission here.
         if not self.has_add_permission(request):
             raise PermissionDenied
 
