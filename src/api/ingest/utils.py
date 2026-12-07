@@ -109,10 +109,6 @@ def _schema_check(csv_headers, instance):
 
 
 def clear_collect_records(project, profile, protocol):
-    # L2 (card 2260): bind project/profile/protocol as parameters. Only the table
-    # name - from model meta, never user input - is interpolated. The previous
-    # string interpolation was safe only because the sole caller validated these
-    # values; parameterizing removes the latent SQL-injection footgun.
     sql = """
         DELETE FROM {table_name}
         WHERE

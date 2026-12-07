@@ -1,17 +1,3 @@
-"""
-Regression tests for Trello card 2260 (low-severity hardening bundle).
-
-Covers the code fixes shipped in this PR:
-- L2: clear_collect_records parameterizes its DELETE (latent SQL injection).
-- L3: SaveAnnotationSerializer.Meta uses read_only_fields (was the ignored singular
-      read_only_field), so is_machine_created is actually read-only.
-- L6: get_presigned_url default TTL is 1 day, not 7.
-
-L1 (API-key scoping), L4 (add_profile existence disclosure), L5 (unverified JWT re-parse)
-and L7 (image bucket ACL) are feature/behavioral/infra items documented on the card, not
-changed here.
-"""
-
 import inspect
 
 from api.ingest.utils import clear_collect_records
@@ -38,7 +24,6 @@ def test_clear_collect_records_deletes_only_matching(db_setup, project1, profile
 
 def test_clear_collect_records_handles_quote_safely(db_setup, project1, profile1):
     keep = _cr(project1, profile1, "fishbelt")
-    # A protocol value with a quote must not break the query or delete anything.
     deleted = clear_collect_records(project1.pk, profile1.pk, "x' OR '1'='1")
     assert deleted == 0
     assert CollectRecord.objects.filter(pk=keep.pk).exists()
