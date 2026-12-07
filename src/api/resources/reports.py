@@ -4,6 +4,7 @@ import shutil
 from django.http import FileResponse
 from rest_framework import serializers
 from rest_framework.exceptions import ValidationError
+from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -44,6 +45,8 @@ class SampleUnitMethodReportSerializer(BaseMultiProjectReportSerializer):
 
 
 class MultiProjectReportView(APIView):
+    permission_classes = [IsAuthenticated]
+
     def get_serializer(self, *args, **kwargs):
         report_type = kwargs.get("data", {}).get("report_type")
         if report_type == SAMPLE_UNIT_METHOD_REPORT_TYPE:
