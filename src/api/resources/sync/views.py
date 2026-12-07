@@ -413,14 +413,13 @@ def vw_pull(request):
         if code == 200:
             response_data[source_type] = _get_source_records(source_type, source_data, request)
         elif code in [401, 403]:
-            source_data["last_revision"] = None
-            response = _get_source_records(source_type, source_data, request)
-            record_ids = [rec["id"] for rec in response["updates"]]
-            record_ids.extend(rec["id"] for rec in response["deletes"])
-            response["updates"] = []
-            response["deletes"] = []
-            response["error"] = {"code": code, "record_ids": record_ids}
-            response_data[source_type] = response
+            # No record ids on denial: they let a non-member enumerate a project's records.
+            # Clients that lost access purge using the ids they already hold.
+            response_data[source_type] = {
+                "updates": [],
+                "deletes": [],
+                "error": {"code": code},
+            }
 
     return Response(response_data)
 
