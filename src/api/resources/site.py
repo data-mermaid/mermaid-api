@@ -115,6 +115,10 @@ class SiteFilterSet(BaseAPIFilterSet):
 
         group_by = ",".join(['"{}"'.format(uf) for uf in unique_fields])  # noqa: UP032
 
+        # Group only the rows the caller may see, so a duplicate group's representative
+        # (agg_sites.ids)[1] is always a visible site and never a hidden private copy.
+        visible_project_ids = [str(pk) for pk in queryset.values_list("project_id", flat=True)]
+
         sql = """
             "site".id::text IN (
                 SELECT id
@@ -126,6 +130,7 @@ class SiteFilterSet(BaseAPIFilterSet):
                             ARRAY_AGG(id::text) AS ids,
                             ARRAY_AGG(project_id::text) AS project_ids
                         FROM site
+                        WHERE project_id::text = ANY(%s)
                         GROUP BY {}
                     ) AS agg_sites
                     WHERE
@@ -135,7 +140,9 @@ class SiteFilterSet(BaseAPIFilterSet):
         """.format(group_by)  # noqa: UP032
 
         return queryset.alias(
-            _is_unique_site=RawSQL(sql, [project_id], output_field=BooleanField())
+            _is_unique_site=RawSQL(
+                sql, [visible_project_ids, project_id], output_field=BooleanField()
+            )
         ).filter(_is_unique_site=True)
 
     def filter_not_projects(self, queryset, name, value):
@@ -159,8 +166,5 @@ class SiteViewSet(ProtectedResourceMixin, BaseApiViewSet):
     ]
 
     def get_queryset(self):
-        # Only AuthenticatedReadOnlyPermission gated this global endpoint, so any logged-in
-        # user saw every non-test project's sites (incl. GPS), ignoring membership and data
-        # policy (card 2240). Limit to public-policy projects plus the caller's own.
         profile = getattr(self.request.user, "profile", None)
         return super().get_queryset().filter(data_sharing_visible_q(profile)).distinct()

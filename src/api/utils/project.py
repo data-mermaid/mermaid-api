@@ -1126,8 +1126,7 @@ DATA_POLICY_FIELDS = (
 def data_sharing_visible_q(profile, project_path="project"):
     """Q matching rows whose project a caller may see under data sharing: any project
     with a non-PRIVATE data policy on any protocol, plus every project the profile is a
-    member of. Used to stop the global /sites/ and /managements/ endpoints from leaking
-    fully-PRIVATE projects' data (e.g. site GPS) to non-members (card 2240).
+    member of.
     """
     from django.db.models import Q
 
