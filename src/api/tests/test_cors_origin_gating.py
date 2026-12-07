@@ -1,19 +1,9 @@
-"""
-Regression test for Trello card 2242.
-
-With CORS_ALLOW_CREDENTIALS = True, reflecting any Origin let any website make
-cookie-carrying cross-origin requests and read the responses. CORS_ALLOW_ALL_ORIGINS
-is now tied to the environment: off on dev/prod (use CORS_ALLOWED_ORIGINS allow-list),
-on only for local development.
-"""
-
 from django.conf import settings
 
 from app.settings import ENVIRONMENT
 
 
 def test_cors_allow_all_is_fail_closed():
-    # Fail closed: allow-all only for an explicitly local environment.
     expected = ENVIRONMENT == "local"
     assert settings.CORS_ALLOW_ALL_ORIGINS is expected
 
