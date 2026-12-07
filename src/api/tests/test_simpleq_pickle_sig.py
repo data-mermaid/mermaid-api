@@ -1,12 +1,3 @@
-"""
-Regression tests for Trello card 2252.
-
-A SimpleQ job body is a pickle, and Job.from_message unpickles it, which runs
-arbitrary code. The body is now HMAC-signed with the Django SECRET_KEY on enqueue
-and verified on dequeue, so a forged or tampered SQS message is refused before the
-unpickle step.
-"""
-
 from types import SimpleNamespace
 
 import pytest
@@ -19,7 +10,6 @@ def sample_callable(*args, **kwargs):  # module-level so it is picklable
 
 
 def _received(message_dict):
-    """Build a boto-like received message from Job.message output."""
     return SimpleNamespace(
         body=message_dict["MessageBody"],
         message_attributes=message_dict["MessageAttributes"],
@@ -49,9 +39,18 @@ def test_missing_signature_is_rejected():
 def test_tampered_body_is_rejected():
     job = Job(None, "mermaid", False, sample_callable)
     message = job.message
-    # Keep the old (valid) signature but swap the body for a different payload.
     forged = Job(None, "mermaid", False, sample_callable, "attacker").message
     message["MessageBody"] = forged["MessageBody"]
+    with pytest.raises(ValueError):
+        Job.from_message(_received(message))
+
+
+def test_non_ascii_signature_is_rejected():
+    # A non-ASCII sig would make hmac.compare_digest raise TypeError; it must be a
+    # clean ValueError rejection instead.
+    job = Job(None, "mermaid", False, sample_callable)
+    message = job.message
+    message["MessageAttributes"]["sig"]["StringValue"] = "é" * 64
     with pytest.raises(ValueError):
         Job.from_message(_received(message))
 
@@ -63,7 +62,7 @@ def test_rejected_message_does_not_stop_the_batch():
     del bad.message_attributes["sig"]
     good = _received(Job(None, "mermaid", False, sample_callable, 1).message)
 
-    queue = Queue("test-2252", sqs_resource=SimpleNamespace())
+    queue = Queue("test-sig", sqs_resource=SimpleNamespace())
     queue._queue = SimpleNamespace(receive_messages=lambda **kwargs: [bad, good])
 
     jobs = list(queue.jobs)

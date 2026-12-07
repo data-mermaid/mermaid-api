@@ -13,11 +13,7 @@ USE_FIFO = getattr(settings, "USE_FIFO") == "True"
 
 
 def _sign_body(body):
-    """HMAC-SHA256 of a job's (base64 pickle) body, keyed by the Django SECRET_KEY.
-
-    The job body is a pickle, and from_message unpickles it, which executes
-    arbitrary code. Only our own code, which holds SECRET_KEY, can produce a valid
-    signature, so a forged SQS message cannot reach the unpickle step."""
+    """HMAC-SHA256 of a job's (base64 pickle) body, keyed by the Django SECRET_KEY."""
     key = settings.SECRET_KEY.encode()
     return hmac.new(key, body.encode(), hashlib.sha256).hexdigest()
 
@@ -99,11 +95,11 @@ class Job:
         """
         message_attributes = message.message_attributes or dict()
 
-        # The body is a pickle; verify its HMAC before unpickling so a forged or
-        # tampered SQS message cannot execute code (card 2252).
         signature = (message_attributes.get("sig") or dict()).get("StringValue")
         expected = _sign_body(message.body)
-        if not signature or not hmac.compare_digest(signature, expected):
+        # isascii() guards hmac.compare_digest, which raises TypeError on a non-ASCII
+        # str (a forged SQS StringValue could be one); treat it as an invalid signature.
+        if not signature or not signature.isascii() or not hmac.compare_digest(signature, expected):
             raise ValueError("Job signature missing or invalid; refusing to deserialize")
 
         data = loads(codecs.decode(message.body.encode(), "base64"))

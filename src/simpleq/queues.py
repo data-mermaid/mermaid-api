@@ -253,10 +253,6 @@ class Queue:
             try:
                 job = Job.from_message(message)
             except ValueError:
-                # Bad or missing signature: skip only this message so the worker loop
-                # and the rest of the batch keep running. The message is not deleted;
-                # it reappears after its visibility timeout and the redrive policy
-                # moves it to the dead-letter queue.
                 logger.warning("Rejected SQS message %s: invalid job signature", message.message_id)
                 continue
             if job.id is not None and job.id in duplicate_job_groups:
