@@ -106,9 +106,7 @@ class ProjectProfileViewSet(BaseProjectApiViewSet):
             instance.__dict__.pop("collect_records_count", None)
 
     def perform_destroy(self, instance):
-        # ProjectProfileCollectorPermission lets a COLLECTOR reach DELETE, but a
-        # collector may only remove their own membership (leave the project).
-        # Removing another member is an admin action (card 2239).
+        # ProjectProfileCollectorPermission admits collectors; they may only remove themselves.
         user_profile = self.request.user.profile
         acting_pp = get_project_profile(instance.project, user_profile, request=self.request)
         is_admin = acting_pp is not None and acting_pp.is_admin

@@ -1,11 +1,3 @@
-"""
-Regression tests for Trello card 2239.
-
-A COLLECTOR could delete other project members (perform_destroy only blocked the last
-admin). A collector may now remove only their own membership; removing another member is
-an admin action.
-"""
-
 from django.urls import reverse
 
 from api.models import ProjectProfile
@@ -18,7 +10,7 @@ def _detail_url(project, project_profile):
 def test_collector_cannot_delete_another_member(
     db_setup, api_client2, project1, project_profile1, project_profile2, profile3
 ):
-    # api_client2 (profile2) is a COLLECTOR of project1; target is another member.
+    # api_client2 is a COLLECTOR of project1.
     target = ProjectProfile.objects.create(
         project=project1, profile=profile3, role=ProjectProfile.READONLY
     )
