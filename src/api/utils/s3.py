@@ -201,8 +201,9 @@ def get_latest_object(bucket, prefix=None, aws_access_key_id=None, aws_secret_ac
 
 
 def get_presigned_url(
-    bucket, key, expiration=604_800, aws_access_key_id=None, aws_secret_access_key=None
+    bucket, key, expiration=86_400, aws_access_key_id=None, aws_secret_access_key=None
 ):
+    # Presigned URLs are bearer links (e.g. emailed reports), so keep the default TTL short.
     client = get_client(
         aws_access_key_id=aws_access_key_id, aws_secret_access_key=aws_secret_access_key
     )

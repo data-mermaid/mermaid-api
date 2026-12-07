@@ -6,5 +6,5 @@
     
     {{file_url|safe}}
 
-    Link will be valid for 7 days.
+    Link will be valid for 1 day.
 {% endblock %}

@@ -111,18 +111,15 @@ def _schema_check(csv_headers, instance):
 def clear_collect_records(project, profile, protocol):
     sql = """
         DELETE FROM {table_name}
-        WHERE 
-            project_id='{project}' AND 
-            profile_id='{profile}' AND 
-            data->>'protocol' = '{protocol}';
+        WHERE
+            project_id = %s AND
+            profile_id = %s AND
+            data->>'protocol' = %s;
         """.format(  # noqa: UP032
         table_name=CollectRecord.objects.model._meta.db_table,
-        project=project,
-        profile=profile,
-        protocol=protocol,
     )
     with connection.cursor() as cursor:
-        cursor.execute(sql)
+        cursor.execute(sql, [str(project), str(profile), protocol])
         return cursor.rowcount
 
 
