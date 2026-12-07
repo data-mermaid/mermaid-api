@@ -6,14 +6,19 @@ one form openpyxl writes as an executable formula). Keeping it here, not in
 castutils, means the neutral type helpers stay free of output escaping.
 """
 
+from ..utils.castutils import to_number
+
 # Leading characters a spreadsheet treats as the start of a formula.
 _CSV_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
 
 
 def neutralize_csv_cell(value):
-    """Prefix a quote to a string cell a spreadsheet would run as a formula.
-    Idempotent: an already-quoted value is returned unchanged. Non-strings pass through."""
+    """Prefix a quote to a string cell a spreadsheet would run as a formula. A numeric
+    string (e.g. "-5") is left alone so the number is preserved. Idempotent: an
+    already-quoted value is returned unchanged. Non-strings pass through."""
     if isinstance(value, str) and value and value[0] in _CSV_FORMULA_PREFIXES:
+        if to_number(value) is not None:
+            return value
         return "'" + value
     return value
 

@@ -27,6 +27,14 @@ def test_neutralize_csv_cell_is_idempotent_and_leaves_safe_values():
     assert neutralize_csv_cell(None) is None
 
 
+def test_neutralize_csv_cell_exempts_numeric_strings():
+    # A leading "-"/"+" on a real number must stay a number, not become "'-5".
+    assert neutralize_csv_cell("-5") == "-5"
+    assert neutralize_csv_cell("+5") == "+5"
+    assert neutralize_csv_cell("-5.5") == "-5.5"
+    assert neutralize_csv_cell("-cmd|'/c calc'") == "'-cmd|'/c calc'"  # non-numeric still quoted
+
+
 @pytest.mark.parametrize("prefix", FORMULA_PREFIXES)
 def test_unescape_csv_cell_reverses_neutralize(prefix):
     value = f"{prefix}danger"
