@@ -329,20 +329,15 @@ class ProjectViewSet(BaseApiViewSet):
     search_fields = ["$name", "$sites__country__name"]
 
     def perform_update(self, serializer):
-        # A LOCKED project is frozen - no writes, even for admins (CLAUDE.md). The
-        # admin permission path never checked is_open, so an admin could PATCH
-        # status back to OPEN (unlock) or edit a locked project (card 2258). Block
-        # every API write while locked; unlocking is a staff/admin-console action.
+        # Unlocking is a staff action in the admin console, not an API write.
         instance = serializer.instance
         if instance is not None and instance.status == Project.LOCKED:
             raise exceptions.PermissionDenied(LOCKED_PROJECT_WRITE_MSG)
         super().perform_update(serializer)
 
     def _assert_project_not_locked(self, project_pk):
-        # perform_update guards the standard update path, but custom write actions
-        # (add_profile, find_and_replace_*, transfer_sample_units) never reach it, so
-        # an admin could still mutate a LOCKED project through them (card 2258). A
-        # malformed pk matches nothing here and is rejected downstream as before.
+        # Custom write actions bypass perform_update. A malformed pk matches nothing
+        # here and is rejected downstream.
         if Project.objects.filter(pk=project_pk, status=Project.LOCKED).exists():
             raise exceptions.PermissionDenied(LOCKED_PROJECT_WRITE_MSG)
 
@@ -642,6 +637,19 @@ class ProjectViewSet(BaseApiViewSet):
             raise exceptions.ValidationError("'replace' is required", code=400)
 
         self._assert_project_not_locked(project_id)
+
+        # The replacement object is written to (notes appended), so its project must be
+        # unlocked too - it can belong to a different project than the URL one.
+        try:
+            replace_project_id = (
+                obj_cls.objects.filter(id=qp_replace_obj_id)
+                .values_list("project_id", flat=True)
+                .first()
+            )
+        except (DjangoValidationError, ValueError, TypeError):
+            replace_project_id = None
+        if replace_project_id is not None:
+            self._assert_project_not_locked(replace_project_id)
 
         profile = request.user.profile
         with transaction.atomic():

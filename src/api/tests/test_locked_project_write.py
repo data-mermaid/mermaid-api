@@ -1,18 +1,15 @@
-"""
-Regression tests for Trello card 2258.
-
-A project admin could PATCH a LOCKED project's status back to OPEN (and edit it), because
-the admin permission path never checked is_open. CLAUDE.md says a LOCKED project takes no
-writes, even for admins. perform_update now blocks API writes while the project is locked.
-"""
-
 from django.urls import reverse
 
-from api.models import Project
+from api.models import Project, Site
 
 
 def _url(project):
     return reverse("project-detail", args=[str(project.pk)])
+
+
+def _lock(project):
+    project.status = Project.LOCKED
+    project.save()
 
 
 def test_admin_cannot_unlock_locked_project(db_setup, api_client1, project1, project_profile1):
@@ -38,9 +35,6 @@ def test_admin_can_edit_open_project(db_setup, api_client1, project1, project_pr
     assert response.status_code == 200
     project1.refresh_from_db()
     assert project1.name == "renamed-open"
-
-
-# perform_update guards the standard update path; these custom write actions bypass it.
 
 
 def test_admin_cannot_add_profile_to_locked_project(
@@ -75,14 +69,36 @@ def test_admin_cannot_find_and_replace_sites_on_locked_project(
     assert response.status_code == 403
 
 
-# ProjectDataAdminPermission itself must refuse writes on a LOCKED project. Before, it
-# only checked the admin role, so admin DELETE and the sample-unit /edit/ action wrote
-# to a locked project.
-
-
-def _lock(project):
-    project.status = Project.LOCKED
-    project.save()
+def test_find_and_replace_blocked_when_replacement_in_locked_project(
+    db_setup,
+    api_client1,
+    project1,
+    project2,
+    project_profile1,
+    site1,
+    country1,
+    reef_type1,
+    reef_zone1,
+    reef_exposure1,
+):
+    # URL project1 is open, but the replacement site lives in a LOCKED project.
+    project2.status = Project.LOCKED
+    project2.save()
+    replacement = Site.objects.create(
+        project=project2,
+        name="locked-replacement",
+        location=site1.location,
+        country=country1,
+        reef_type=reef_type1,
+        reef_zone=reef_zone1,
+        exposure=reef_exposure1,
+    )
+    url = reverse("project-find-and-replace-sites", args=[str(project1.pk)])
+    response = api_client1.put(
+        url, {"find": [str(site1.pk)], "replace": str(replacement.pk)}, format="json"
+    )
+    assert response.status_code == 403
+    assert Site.objects.filter(pk=site1.pk).exists()  # find source not deleted
 
 
 def test_admin_cannot_delete_sample_unit_on_locked_project(
@@ -96,6 +112,31 @@ def test_admin_cannot_delete_sample_unit_on_locked_project(
         kwargs={"project_pk": str(project1.pk), "pk": str(belt_fish1.pk)},
     )
     response = api_client1.delete(url)
+    assert response.status_code == 403
+    assert BeltFish.objects.filter(pk=belt_fish1.pk).exists()
+
+
+def test_locked_delete_not_bypassed_by_body_project(
+    db_setup,
+    api_client1,
+    project1,
+    project2,
+    project_profile1,
+    profile1,
+    belt_fish1,
+    belt_fish_project,
+):
+    # A body `project` naming an open project the caller admins must not unlock the delete
+    # on the LOCKED URL project (the body/URL mismatch is rejected).
+    from api.models import BeltFish, ProjectProfile
+
+    ProjectProfile.objects.create(project=project2, profile=profile1, role=ProjectProfile.ADMIN)
+    _lock(project1)
+    url = reverse(
+        "beltfishtransectmethod-detail",
+        kwargs={"project_pk": str(project1.pk), "pk": str(belt_fish1.pk)},
+    )
+    response = api_client1.delete(url, {"project": str(project2.pk)}, format="json")
     assert response.status_code == 403
     assert BeltFish.objects.filter(pk=belt_fish1.pk).exists()
 
