@@ -1,11 +1,3 @@
-"""Card 2289: find_and_replace must not load the replacement object from another project.
-
-Before the fix, `_find_and_replace_objs` loaded the `replace` object globally, so an admin of
-project A could name a site/management in project B as the replacement: A's note was written onto
-the B object and the A source object was deleted, with no B membership. The fix scopes the
-replacement lookup to the URL project.
-"""
-
 from django.urls import reverse
 
 from api.models import Site
@@ -14,7 +6,7 @@ from api.models import Site
 def test_find_replace_rejects_cross_project_replacement(
     api_client1, project1, project2, site1, country1, reef_type1, reef_exposure1, reef_zone1
 ):
-    # api_client1 is ADMIN of project1 only. Victim site lives in project2 (no membership).
+    # api_client1 is ADMIN of project1 only.
     victim = Site.objects.create(
         project=project2,
         name="Victim Site",
@@ -38,8 +30,6 @@ def test_find_replace_rejects_cross_project_replacement(
 
 
 def test_find_replace_non_uuid_replace_is_400(api_client1, project1, site1):
-    # A non-UUID replace used to raise ValidationError inside the query and surface as a
-    # 500; it must be a 400 (card 2289).
     url = reverse("project-find-and-replace-sites", args=[str(project1.pk)])
     response = api_client1.put(
         url, {"find": [str(site1.pk)], "replace": "not-a-uuid"}, format="json"
@@ -49,8 +39,6 @@ def test_find_replace_non_uuid_replace_is_400(api_client1, project1, site1):
 
 
 def test_find_replace_replace_also_in_find_is_400(api_client1, project1, site1, site2):
-    # replace present in find used to make replace_sampleunit_objs delete the replacement
-    # under a PROTECT FK (ProtectedError) and surface as a 500; it must be a 400 (card 2289).
     url = reverse("project-find-and-replace-sites", args=[str(project1.pk)])
     response = api_client1.put(
         url,
@@ -63,7 +51,6 @@ def test_find_replace_replace_also_in_find_is_400(api_client1, project1, site1, 
 
 
 def test_find_replace_same_project_still_works(api_client1, project1, site1, site2):
-    # Control: a same-project replacement is unaffected by the fix.
     site1.notes = "keep me"
     site1.save()
     url = reverse("project-find-and-replace-sites", args=[str(project1.pk)])

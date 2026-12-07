@@ -614,10 +614,8 @@ class ProjectViewSet(BaseApiViewSet):
         if qp_replace_obj_id is None:
             raise exceptions.ValidationError("'replace' is required", code=400)
 
-        # Validate the ids before the broad except below, so bad input is a 400 and not a
-        # 500: a non-UUID raises ValidationError inside the query, and a replace id that is
-        # also in find makes replace_sampleunit_objs delete the replacement under a PROTECT
-        # FK (ProtectedError). Both used to surface as "Unknown error" 500s (card 2289).
+        # Validate before the broad except below so bad input is a 400, not a 500. A replace
+        # id in find would make replace_sampleunit_objs delete the replacement.
         if not isinstance(qp_find_obj_ids, list):
             raise exceptions.ValidationError("'find' must be a list", code=400)
         check_uuid(qp_replace_obj_id)
@@ -632,8 +630,6 @@ class ProjectViewSet(BaseApiViewSet):
         with transaction.atomic():
             sid = transaction.savepoint()
             try:
-                # Scope the replacement to the URL project too: loading it globally let a
-                # caller merge a find object into another project's object (card 2289).
                 replace_obj = obj_cls.objects.get(id=qp_replace_obj_id, project__id=project_id)
                 find_objs = obj_cls.objects.filter(id__in=qp_find_obj_ids, project__id=project_id)
                 results = replace_sampleunit_objs(find_objs, replace_obj, field, profile)
