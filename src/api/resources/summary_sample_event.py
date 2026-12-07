@@ -437,11 +437,9 @@ class SummarySampleEventView(AggregatedViewMixin, BaseApiViewSet):
     ordering = ["project_name", "site_name"]
 
     def get_queryset(self):
-        # The protocol metric values are nulled for private data, but the row itself -
-        # site name, GPS, management, admins, tags, sample date - was returned for every
-        # non-TEST project, including fully-PRIVATE ones, to anonymous callers (card 2259).
-        # Hide a row only when every protocol policy is "private" and the caller is not a
-        # member of its project.
+        # Metric values are nulled for private data, but the row itself (site, GPS, admins,
+        # tags, sample date) was returned for every non-TEST project. Hide a row only when
+        # every protocol policy is "private" and the caller is not a member of its project.
         qs = SummarySampleEventModel.objects.filter(~Q(project_status=Project.TEST))
 
         fully_private = Q()

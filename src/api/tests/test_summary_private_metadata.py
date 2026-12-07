@@ -1,12 +1,3 @@
-"""
-Regression tests for Trello card 2259.
-
-The global summary-sample-event view nulled private metric values but still returned the
-row (site name, GPS, management, admins, tags, sample date) for every non-TEST project,
-including fully-PRIVATE ones, to anonymous callers. A row whose every protocol policy is
-"private" is now hidden unless the caller is a member of its project.
-"""
-
 import uuid
 
 from django.contrib.gis.geos import Point
