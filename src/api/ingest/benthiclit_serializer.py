@@ -3,7 +3,9 @@ from rest_framework import serializers
 from ..fields import LazyChoiceField, NullCoercedTimeField
 from ..models import BENTHICLIT_PROTOCOL
 from .choices import (
+    INCLUDE_BLEACHING_CHOICES,
     benthic_attributes_choices,
+    bleaching_status_choices,
     current_choices,
     growth_form_choices,
     reef_slopes_choices,
@@ -49,7 +51,7 @@ class BenthicLITCSVSerializer(CollectRecordCSVSerializer):
         help_text="Depth of sample unit, in meters (e.g. 3)",
     )
     data__benthic_transect__number = serializers.IntegerField(
-        min_value=0,
+        min_value=1,
         label="Transect number",
         help_text="Sample unit number, as integer (e.g. 1)",
     )
@@ -113,6 +115,15 @@ class BenthicLITCSVSerializer(CollectRecordCSVSerializer):
         label="Sample unit notes",
         help_text="Notes recorded by observer for transect",
     )
+    data__include_bleaching = serializers.ChoiceField(
+        choices=INCLUDE_BLEACHING_CHOICES,
+        required=False,
+        allow_null=False,
+        allow_blank=False,
+        default=False,
+        label="Include bleaching",
+        help_text="Whether bleaching status was recorded for hard and soft coral observations in this sample unit (Yes or No). Use the same value on every row of the sample unit.",
+    )
     data__observers = serializers.ListField(
         child=serializers.CharField(),
         allow_empty=False,
@@ -135,6 +146,14 @@ class BenthicLITCSVSerializer(CollectRecordCSVSerializer):
     data__obs_benthic_lits__length = serializers.IntegerField(
         label="Observation length",
         help_text="Length of a benthic attribute (/growth form) observed, in cm (e.g. 14).",
+    )
+    data__obs_benthic_lits__bleaching_status = LazyChoiceField(
+        choices=bleaching_status_choices,
+        required=False,
+        allow_null=True,
+        allow_blank=True,
+        label="Bleaching status",
+        help_text="Bleaching status of the observed hard or soft coral. Only allowed when Include bleaching is Yes. Leave blank if not assessed. See relevant tab on ingestion template for choices.",
     )
 
     def validate(self, data):
