@@ -305,6 +305,10 @@ def _update_source_record(source_type, serializer, record, request, force=False)
         elif status_code == 418:  # other custom error output
             status_code = 409
             data = errors
+        elif status_code in (401, 403):
+            # Return no record data: record_id is unscoped, so serializing it would
+            # leak another project's fields (e.g. email/role) on a denied cross-project push.
+            data = errors
         else:
             data = _get_serialized_record(viewset, profile_id, record_id)
 

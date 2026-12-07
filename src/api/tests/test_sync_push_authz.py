@@ -1,5 +1,7 @@
+import json
+
 from api.mocks import MockRequest
-from api.models import CollectRecord, ProjectProfile, Site
+from api.models import CollectRecord, Profile, ProjectProfile, Site
 from api.resources.psite import PSiteViewSet
 
 
@@ -99,3 +101,34 @@ def test_push_malformed_collect_record_id_fails_only_that_record(
     response = api_client1.post("/v1/push/", payload, format="json")
     assert response.status_code == 200
     assert response.json()["collect_records"][0]["status_code"] == 400
+
+
+def test_push_cross_project_profile_delete_leaks_no_record_fields(
+    db_setup, api_client1, project1, project2, project_profile1
+):
+    # api_client1 is admin of project1. A denied cross-project project_profiles delete
+    # (body project = project1, record id from project2) must return 403 with no record
+    # data, so the other project's email/role are not serialized into the response.
+    victim = Profile.objects.create(
+        email="victim-2257@example.invalid", first_name="V", last_name="P"
+    )
+    victim_pp = ProjectProfile.objects.create(
+        project=project2, profile=victim, role=ProjectProfile.ADMIN
+    )
+    payload = {
+        "project_profiles": [
+            {
+                "id": str(victim_pp.pk),
+                "project": str(project1.pk),
+                "profile": str(victim.pk),
+                "role": ProjectProfile.ADMIN,
+                "_deleted": True,
+            }
+        ]
+    }
+    response = api_client1.post("/v1/push/", payload, format="json")
+    assert response.status_code == 200
+    result = response.json()["project_profiles"][0]
+    assert result["status_code"] == 403
+    assert ProjectProfile.objects.filter(pk=victim_pp.pk).exists()  # not deleted
+    assert "victim-2257@example.invalid" not in json.dumps(result)  # no leaked email

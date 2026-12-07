@@ -230,7 +230,7 @@ class SampleUnitMethodEditMixin:
         # otherwise the collect record goes to the caller.
         owner_id = request.data.get("owner")
         owner_pp = None
-        if is_uuid(owner_id):
+        if isinstance(owner_id, str) and is_uuid(owner_id):
             owner_pp = (
                 ProjectProfile.objects.select_related("profile")
                 .filter(project_id=project_pk, profile_id=owner_id)
