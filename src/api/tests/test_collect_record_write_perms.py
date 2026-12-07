@@ -1,15 +1,6 @@
-"""
-Regression tests for Trello card 2241.
-
-cr_permissions was [ProjectDataPermission & CollectRecordOwner], i.e. membership only.
-So a READONLY member could create/update/submit their own collect records, and any
-member could write on a LOCKED project. Writes now require COLLECTOR/ADMIN role on an
-open project; reads stay open to members.
-"""
-
 from django.urls import reverse
 
-from api.models import Project, ProjectProfile
+from api.models import CollectRecord, Project, ProjectProfile
 
 
 def _list_url(project):
@@ -44,3 +35,15 @@ def test_collector_cannot_write_on_locked_project(db_setup, api_client3, project
     project1.save()
     response = api_client3.post(_list_url(project1), _payload(project1, profile3), format="json")
     assert response.status_code == 403
+
+
+def test_collector_write_cannot_be_authorized_against_a_body_project(
+    db_setup, api_client3, project1, project2, profile3
+):
+    # Collector of project1 only. Writing to project2's URL while naming project1 in the
+    # body must not pass the collector check against project1 (card 2249 body override).
+    ProjectProfile.objects.create(project=project1, profile=profile3, role=ProjectProfile.COLLECTOR)
+    before = CollectRecord.objects.filter(project=project2).count()
+    response = api_client3.post(_list_url(project2), _payload(project1, profile3), format="json")
+    assert response.status_code in (403, 404)
+    assert CollectRecord.objects.filter(project=project2).count() == before

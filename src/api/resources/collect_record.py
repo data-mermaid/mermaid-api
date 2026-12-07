@@ -37,12 +37,8 @@ logger = logging.getLogger(__name__)
 
 
 class CollectRecordWritePermission(ProjectDataPermission):
-    """Members may read their collect records; only a COLLECTOR/ADMIN may write, and
-    only while the project is open. This blocks READONLY members from creating,
-    updating or submitting, and blocks every write on a LOCKED project - which the
-    old ProjectDataPermission (membership only) allowed (card 2241). Ownership of a
-    specific record is enforced separately by CollectRecordOwner.
-    """
+    """Members can read; writes need COLLECTOR/ADMIN on an open project. Record
+    ownership is checked separately by CollectRecordOwner."""
 
     def has_permission(self, request, view):
         if not super().has_permission(request, view):
