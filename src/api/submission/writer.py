@@ -33,6 +33,7 @@ from api.models import (
     QuadratCollection,
     QuadratTransect,
     SampleEvent,
+    include_bleaching_value,
 )
 from api.resources.base import get_request_profile
 from api.resources.benthic_transect import BenthicTransectSerializer
@@ -342,6 +343,9 @@ class BenthicPITProtocolWriter(BenthicProtocolWriter):
             "transect": benthic_transect_id,
             "interval_size": self.collect_record.data.get("interval_size"),
             "interval_start": self.collect_record.data.get("interval_start"),
+            "include_bleaching": include_bleaching_value(
+                self.collect_record.data.get("include_bleaching")
+            ),
         }
         return self.get_or_create(
             BenthicPIT,
@@ -377,6 +381,9 @@ class BenthicLITProtocolWriter(BenthicProtocolWriter):
         benthic_lit_data = {
             "transect": benthic_transect_id,
             "id": sample_unit_method_id,
+            "include_bleaching": include_bleaching_value(
+                self.collect_record.data.get("include_bleaching")
+            ),
         }
         return self.get_or_create(
             BenthicLIT,
