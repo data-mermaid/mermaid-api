@@ -77,3 +77,71 @@ def test_query_string_token_gets_401_over_http(path, api_client_public, token1, 
 
     assert response.status_code == 401
     assert "Authorization header" in response.json()["detail"]
+
+
+def _user_info(email, identity_email=None, email_verified=True):
+    return {
+        "first_name": "A",
+        "last_name": "B",
+        "email": email,
+        "identity_email": identity_email or email,
+        "email_verified": email_verified,
+        "picture": "",
+    }
+
+
+def test_first_login_new_profile_does_not_require_verified_email(db):
+    from api.models import AuthUser
+
+    user_id = "auth0|new-identity"
+    with patch(
+        "api.auth_backends.get_user_info",
+        return_value=_user_info("newuser@test.com", email_verified=False),
+    ):
+        profile = JWTAuthentication()._validate_profile({"sub": user_id})
+
+    assert profile.email == "newuser@test.com"
+    assert AuthUser.objects.filter(user_id=user_id, profile=profile).exists()
+
+
+def test_first_login_links_existing_profile_requires_verified_email(db):
+    from api.models import AuthUser
+
+    Profile.objects.create(email="member@test.com")
+    user_id = "auth0|attacker"
+    with patch(
+        "api.auth_backends.get_user_info",
+        return_value=_user_info("member@test.com", email_verified=False),
+    ):
+        with pytest.raises(exceptions.AuthenticationFailed):
+            JWTAuthentication()._validate_profile({"sub": user_id})
+
+    assert not AuthUser.objects.filter(user_id=user_id).exists()
+
+
+def test_first_login_metadata_email_mismatch_is_blocked(db):
+    from api.models import AuthUser
+
+    # The link email (user_metadata) names an existing profile, but the verified identity
+    # email is a different address -> an attempted account claim, blocked.
+    Profile.objects.create(email="victim@test.com")
+    user_id = "auth0|attacker"
+    info = _user_info("victim@test.com", identity_email="attacker@evil.test", email_verified=True)
+    with patch("api.auth_backends.get_user_info", return_value=info):
+        with pytest.raises(exceptions.AuthenticationFailed):
+            JWTAuthentication()._validate_profile({"sub": user_id})
+
+    assert not AuthUser.objects.filter(user_id=user_id).exists()
+
+
+def test_first_login_verified_identity_email_links_existing_profile(db):
+    from api.models import AuthUser
+
+    existing = Profile.objects.create(email="member@test.com")
+    user_id = "auth0|member-identity"
+    info = _user_info("member@test.com", identity_email="member@test.com", email_verified=True)
+    with patch("api.auth_backends.get_user_info", return_value=info):
+        profile = JWTAuthentication()._validate_profile({"sub": user_id})
+
+    assert profile.pk == existing.pk
+    assert AuthUser.objects.filter(user_id=user_id, profile=existing).exists()

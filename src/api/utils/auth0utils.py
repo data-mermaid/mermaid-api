@@ -189,7 +189,10 @@ def get_user_info(user_id):
         raise Auth0ServiceUnavailable() from e
 
     um = ui.user_metadata or {}
-    email = normalize_email(um.get("email")) or normalize_email(ui.email)
+    # identity_email is the Auth0 identity's own email (what email_verified applies to);
+    # user_metadata.email is user-settable, so it is not covered by email_verified.
+    identity_email = normalize_email(ui.email)
+    email = normalize_email(um.get("email")) or identity_email
     if not email:
         # Auth0 returned no email for this user (e.g. phone/SMS-only identity).
         # Fail fast here rather than letting a None email reach
@@ -201,6 +204,10 @@ def get_user_info(user_id):
         first_name=um.get("first_name") or ui.given_name or "",
         last_name=um.get("last_name") or ui.family_name or "",
         email=email,
+        identity_email=identity_email,
+        # `is True` keeps it fail-closed: anything that is not a real True (incl. a Mock)
+        # counts as unverified.
+        email_verified=getattr(ui, "email_verified", False) is True,
         picture=ui.picture,
     )
 
