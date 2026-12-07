@@ -1,15 +1,3 @@
-"""
-Regression test for Trello card 2238.
-
-PATCH /v1/me/ let a user change their own email with no confirmation and no ownership
-check. Email now is read-only on the endpoint; other fields still update.
-
-Note: this closes the self-service email-change route. The deeper account-takeover
-chain (Auth0 identity auto-linked to an existing profile by email with no
-email_verified check, auth_backends/auth0utils.get_user_info) is a separate,
-auth-tenant-validated change and is flagged on the card, not included here.
-"""
-
 from unittest.mock import patch
 
 from api.models import Profile
@@ -26,7 +14,6 @@ def test_patch_me_cannot_change_email(_sync, db_setup, api_client1, profile1):
     assert response.status_code == 200
     profile1.refresh_from_db()
     assert profile1.email == original
-    # A non-PII, editable field still changes.
     assert profile1.first_name == "Zed"
 
 

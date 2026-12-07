@@ -8,7 +8,7 @@ from rest_framework.response import Response
 from api.auth0_management import Auth0DatabaseAuthenticationAPI, Auth0Users
 from tools.models import MERMAIDFeature, UserMERMAIDFeature
 from ..models import Profile, ProjectProfile
-from ..utils import get_extent, normalize_email
+from ..utils import get_extent
 from .base import BaseAPISerializer
 
 
@@ -37,19 +37,8 @@ class MeSerializer(BaseAPISerializer):
             "collect_state",
             "explore_state",
         ]
-        # `email` is read-only: changing it here applied with no confirmation and no
-        # ownership check, and (because logins and invites are matched by email) was a
-        # seed/aim step toward account takeover (card 2238). An email change must go
-        # through a verified round-trip, not this endpoint.
+        # Email changes need a verified flow; never via this endpoint.
         read_only_fields = ["id", "created_on", "updated_on", "full_name", "email"]
-
-    def to_internal_value(self, data):
-        # Normalize before EmailField validation so pasted invisible characters
-        # never reach the DB or Auth0 user_metadata.
-        if "email" in data:
-            data = data.copy()
-            data["email"] = normalize_email(data["email"])
-        return super().to_internal_value(data)
 
     def get_queryset(self, o):
         if not hasattr(self, "_projects_cache"):
