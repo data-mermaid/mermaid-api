@@ -598,11 +598,11 @@ class BaseApiViewSet(MethodAuthenticationMixin, viewsets.ModelViewSet):
 
         fields = tuple(sorted(field_set))
 
-        # Validate that all requested field names are known to this serializer.
-        valid_fields = set(serializer_class._declared_fields.keys())
-        model = getattr(getattr(serializer_class, "Meta", None), "model", None)
-        if model is not None:
-            valid_fields |= {f.name for f in model._meta.get_fields()}
+        # Security boundary: ?fields= may only name readable fields the serializer
+        # exposes, never arbitrary model columns.
+        valid_fields = {
+            name for name, field in serializer_class().get_fields().items() if not field.write_only
+        }
         invalid_fields = [f for f in fields if f not in valid_fields]
         if invalid_fields:
             raise ValidationError({"fields": f"Invalid field names: {', '.join(invalid_fields)}"})
