@@ -51,23 +51,21 @@ class ClassificationStatusViewSet(BaseProjectApiViewSet):
         ).distinct()
 
     def get_queryset(self):
-        # Scope to the URL project here, not only in limit_to_project: get_queryset was
-        # returning the whole table (and the entire table for ?showall), leaking other
-        # projects' classification statuses (card 2290/2231).
+        # ClassificationStatus has no project_lookup, so the base limit_to_project can't scope it.
         project_pk = self.kwargs.get("project_pk")
         if project_pk is None:
             return ClassificationStatus.objects.none()
         qs = self._project_scoped_queryset(check_uuid(project_pk))
 
         if "showall" in self.request.query_params:
-            return qs.order_by("-created_on")
+            return qs.order_by("-created_on", "id")
 
         latest_status_subquery = (
             ClassificationStatus.objects.filter(image=OuterRef("image"))
-            .order_by("-created_on")
+            .order_by("-created_on", "id")
             .values("id")[:1]
         )
-        return qs.filter(id__in=Subquery(latest_status_subquery)).order_by("-created_on")
+        return qs.filter(id__in=Subquery(latest_status_subquery)).order_by("-created_on", "id")
 
     def create(self, request, **kwargs):
         raise MethodNotAllowed("POST")
