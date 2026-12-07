@@ -413,11 +413,8 @@ def vw_pull(request):
         if code == 200:
             response_data[source_type] = _get_source_records(source_type, source_data, request)
         elif code in [401, 403]:
-            # Do not query and return the project's record ids on denial. Doing so let
-            # an authenticated non-member name any project and enumerate its record
-            # UUIDs (counts/existence), the discovery primitive behind the sync-push
-            # cross-tenant write (card 2243). Return only the error code; a client that
-            # lost access purges from the ids it already holds locally.
+            # No record ids on denial: they let a non-member enumerate a project's records.
+            # Clients that lost access purge using the ids they already hold.
             response_data[source_type] = {
                 "updates": [],
                 "deletes": [],
