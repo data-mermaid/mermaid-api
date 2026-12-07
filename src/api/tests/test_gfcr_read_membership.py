@@ -1,9 +1,8 @@
 """
 Regression tests for Trello card 2233 (read side).
 
-GFCR has no public data policy, so reading a project's GFCR indicator sets must
-require project membership. The viewset used AuthenticatedReadOnlyPermission,
-which let any logged-in user read any project's GFCR financial data (BOLA).
+Per product owner, GFCR indicator sets are readable by any authenticated user;
+only writes require project admin. These tests guard that read policy.
 """
 
 from datetime import date
@@ -36,11 +35,11 @@ def test_member_can_read_indicator_sets(
     assert response.status_code == 200
 
 
-def test_non_member_cannot_read_indicator_sets(db_setup, api_client3, project1, gfcr_indicator_set):
-    # api_client3 (profile3) is not a member of project1.
+def test_non_member_can_read_indicator_sets(db_setup, api_client3, project1, gfcr_indicator_set):
+    # api_client3 (profile3) is not a member of project1 but is authenticated.
     url = reverse("indicatorset-list", kwargs={"project_pk": project1.pk})
     response = api_client3.get(url, format="json")
-    assert response.status_code in (403, 404)
+    assert response.status_code == 200
 
 
 def test_readonly_member_can_read_indicator_sets(
