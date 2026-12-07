@@ -264,11 +264,9 @@ def _update_source_record(source_type, serializer, record, request, force=False)
     vw_request.query_params["show_hidden"] = "true"
 
     record_id = record.get("id")
-    # Pass the record's real method so method-specific guards fire (e.g. a COLLECTOR
-    # may not DELETE project-level records). Before, the check ran with method=False
-    # and those guards never triggered (card 2257, M2).
-    # A malformed collect-record id makes CollectRecordOwner raise ParseError. Turn it
-    # into this record's 400 so the rest of the batch still runs.
+    # Pass the record's real method so method-specific guards fire, e.g. a COLLECTOR
+    # may not DELETE project-level records (card 2257, M2). A malformed id makes
+    # CollectRecordOwner raise ParseError; turn it into a 400 so the batch continues.
     try:
         permission_checks = check_permissions(
             vw_request, {source_type: record}, [source_type], method=get_request_method(record)

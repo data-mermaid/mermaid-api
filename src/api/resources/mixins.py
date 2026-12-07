@@ -326,11 +326,9 @@ class CopyRecordsMixin:
                 transaction.savepoint_rollback(save_point_id)
                 raise exceptions.ValidationError(f"Original id does not exist [{original_id}]")
 
-            # Only copy from a project the caller belongs to. The source was looked
-            # up with no project filter, so a collector of one project could clone
-            # (and so read) any other project's site/management records, including
-            # their GPS location (BOLA, card 2247). This check is kept outside the
-            # try/except below so the 403 is not re-wrapped as a 500.
+            # Only copy from a project the caller belongs to; else any member could
+            # clone (and read) another project's records (BOLA, card 2247). Kept
+            # outside the try/except below so the 403 is not re-wrapped as a 500.
             if not ProjectProfile.objects.filter(
                 project_id=new_record.project_id, profile=profile
             ).exists():

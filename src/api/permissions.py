@@ -176,37 +176,37 @@ def data_policy_permission(request, view, project_policy):
     return False
 
 
-# get the project pk for use in determining
-# user permissions for project-related data
+# Project pk used for project permission checks. The URL is authoritative; a body
+# that names a different project is a BOLA attempt and is rejected.
 def get_project_pk(request, view):
     data = request.data or {}
     kwargs = view.kwargs or {}
 
-    # The URL identifies the project under action, so it is authoritative for the
-    # permission decision. The request body must never select a different project
-    # than the URL. Before, the body won: a member of project A sent the body
-    # "project": A against a URL that targeted project B, passed the check against
-    # A, and the read/write still acted on B (BOLA).
     url_pk = None
-    if "project_pk" in kwargs:  # project pk from nested drf url
+    if "project_pk" in kwargs:  # nested drf url
         url_pk = kwargs["project_pk"]
-    elif "pk" in kwargs:  # project pk from project endpoint itself
+    elif "pk" in kwargs:  # project endpoint itself
         url_pk = kwargs["pk"]
 
     if url_pk is not None:
-        # A body that names a different project than the URL is a BOLA attempt.
-        # Reject it rather than silently ignore it: silently ignoring still let a
-        # create write the body project (perform_create does not re-bind it).
         for body_pk in _body_project_pks(data):
-            if str(body_pk) != str(url_pk):
+            if _canonical_pk(body_pk) != _canonical_pk(url_pk):
                 raise PermissionDenied("Request body project does not match the URL project.")
         return url_pk
 
-    # No project in the URL (for example sync push, which builds the check with
-    # empty view.kwargs): fall back to the body.
+    # No project in the URL (e.g. sync push): fall back to the body.
     if isinstance(data, dict) and "project" in data:
         return data["project"]
     return None
+
+
+def _canonical_pk(pk):
+    """Compare projects by canonical UUID value so equivalent spellings
+    (e.g. uppercase) match; non-UUID values keep their raw form."""
+    try:
+        return str(uuid.UUID(str(pk)))
+    except (ValueError, TypeError, AttributeError):
+        return str(pk)
 
 
 def _body_project_pks(data):
