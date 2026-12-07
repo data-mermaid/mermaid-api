@@ -1,9 +1,3 @@
-"""Card 2291: ingest bulk submit passed arguments to submit_collect_records positionally,
-so validation_suppressants landed in the serializer_class slot and bulk submit from a CSV
-ingest raised TypeError inside _save_validation_output. The serializer_class must reach the
-serializer_class parameter.
-"""
-
 import os
 from unittest.mock import patch
 
@@ -23,7 +17,7 @@ def fishbelt_file(db):
     file.close()
 
 
-def test_bulk_submit_passes_serializer_class_not_suppressants_2291(
+def test_bulk_submit_passes_serializer_class_not_suppressants(
     db_setup,
     fishbelt_file,
     project1,
@@ -64,7 +58,7 @@ def test_bulk_submit_passes_serializer_class_not_suppressants_2291(
 
     assert mock_submit.call_count == 1
     args, kwargs = mock_submit.call_args
-    # The third positional (or serializer_class kwarg) must be the serializer class, never
-    # validation_suppressants.
     passed = kwargs.get("serializer_class", args[2] if len(args) > 2 else None)
     assert passed is sentinel
+    # Bulk submit from ingest must scope to the ingest project.
+    assert kwargs.get("project_id") == project1.pk

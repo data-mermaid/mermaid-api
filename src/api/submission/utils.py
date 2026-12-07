@@ -395,8 +395,6 @@ def validate_collect_records(
 
     trace_attributes = RecordTraceAttributes()
     records = CollectRecord.objects.filter(id__in=record_ids)
-    # Scope to the request's project so a caller can't validate a record in another
-    # project by id (BOLA, card 2289/2231). Records outside it are simply not found.
     if project_id is not None:
         records = records.filter(project_id=project_id)
     for record in records.iterator():
@@ -414,8 +412,6 @@ def submit_collect_records(
     request = MockRequest(profile=profile)
     trace_attributes = RecordTraceAttributes()
     for record_id in record_ids:
-        # Scope to the request's project so a caller can't submit a record in another
-        # project by id (BOLA, card 2289/2231). Records outside it read as "Not found".
         lookup = {"id": record_id}
         if project_id is not None:
             lookup["project_id"] = project_id
