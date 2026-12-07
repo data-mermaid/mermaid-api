@@ -470,69 +470,75 @@ def suppress_common(stack: Stack) -> None:
     )
 
     # --- VPC Flow Logs ---
-    _suppress_by_path(
-        stack,
-        "VpcFlowLogsAccessLogsBucket/Resource",
-        [
-            NagPackSuppression(
-                id="AwsSolutions-S1",
-                reason=f"{ACCEPTED}: This bucket IS the access logs target — enabling "
-                "server access logging on it would be circular.",
-            ),
-        ],
-    )
+    # Optional (ENABLE_VPC_FLOW_LOGS): when disabled these constructs do not exist, so
+    # gate each suppression on the construct to let synth complete (and cdk-nag then
+    # reports VPC7 on Vpc/Resource).
+    if _path_exists(stack, "VpcFlowLogsAccessLogsBucket/Resource"):
+        _suppress_by_path(
+            stack,
+            "VpcFlowLogsAccessLogsBucket/Resource",
+            [
+                NagPackSuppression(
+                    id="AwsSolutions-S1",
+                    reason=f"{ACCEPTED}: This bucket IS the access logs target — enabling "
+                    "server access logging on it would be circular.",
+                ),
+            ],
+        )
 
-    _suppress_by_path(
-        stack,
-        "VpcFlowLogsRole/DefaultPolicy/Resource",
-        [
-            NagPackSuppression(
-                id="AwsSolutions-IAM5",
-                reason=f"{ACCEPTED}: logs:CreateLogGroup and logs:DescribeLogGroups do not "
-                "support resource-level permissions; Resource::* is required by CloudWatch Logs.",
-                applies_to=["Resource::*"],
-            ),
-            NagPackSuppression(
-                id="AwsSolutions-IAM5",
-                reason=f"{ACCEPTED}: Log-stream wildcard (<LogGroup.Arn>:*) is required for "
-                "VPC Flow Logs to create and write to individual log streams.",
-                applies_to=["Resource::<VpcFlowLogsGroupC5F6A8C5.Arn>:*"],
-            ),
-        ],
-    )
+    if _path_exists(stack, "VpcFlowLogsRole/DefaultPolicy/Resource"):
+        _suppress_by_path(
+            stack,
+            "VpcFlowLogsRole/DefaultPolicy/Resource",
+            [
+                NagPackSuppression(
+                    id="AwsSolutions-IAM5",
+                    reason=f"{ACCEPTED}: logs:CreateLogGroup and logs:DescribeLogGroups do not "
+                    "support resource-level permissions; Resource::* is required by CloudWatch Logs.",
+                    applies_to=["Resource::*"],
+                ),
+                NagPackSuppression(
+                    id="AwsSolutions-IAM5",
+                    reason=f"{ACCEPTED}: Log-stream wildcard (<LogGroup.Arn>:*) is required for "
+                    "VPC Flow Logs to create and write to individual log streams.",
+                    applies_to=["Resource::<VpcFlowLogsGroupC5F6A8C5.Arn>:*"],
+                ),
+            ],
+        )
 
-    _suppress_by_path(
-        stack,
-        "AthenaRole/DefaultPolicy/Resource",
-        [
-            NagPackSuppression(
-                id="AwsSolutions-IAM5",
-                reason=f"{ACCEPTED}: S3 object-level actions (GetObject/ListBucket) require "
-                "the /* wildcard on the VPC flow logs bucket.",
-                applies_to=["Resource::<VpcFlowLogsBucket3B29CF33.Arn>/*"],
-            ),
-            NagPackSuppression(
-                id="AwsSolutions-IAM5",
-                reason=f"{ACCEPTED}: Glue table wildcard is required to query all tables in "
-                "the vpc_flow_logs database via Athena.",
-                applies_to=[
-                    "Resource::arn:aws:glue:us-east-1:554812291621:table/<VpcFlowLogsDatabase>/*"
-                ],
-            ),
-            NagPackSuppression(
-                id="AwsSolutions-IAM5",
-                reason=f"{ACCEPTED}: S3 object-level actions on Athena results bucket require "
-                "the /* wildcard to read/write/delete individual query result objects.",
-                applies_to=["Resource::<AthenaResultsBucket879938FA.Arn>/*"],
-            ),
-            NagPackSuppression(
-                id="AwsSolutions-IAM5",
-                reason=f"{ACCEPTED}: Athena reads ALB access log objects under the "
-                "access/ prefix of the ALB logs bucket; S3 object reads need the wildcard.",
-                applies_to=["Resource::<AlbLogsBucket9F12F2B8.Arn>/access/*"],
-            ),
-        ],
-    )
+    if _path_exists(stack, "AthenaRole/DefaultPolicy/Resource"):
+        _suppress_by_path(
+            stack,
+            "AthenaRole/DefaultPolicy/Resource",
+            [
+                NagPackSuppression(
+                    id="AwsSolutions-IAM5",
+                    reason=f"{ACCEPTED}: S3 object-level actions (GetObject/ListBucket) require "
+                    "the /* wildcard on the VPC flow logs bucket.",
+                    applies_to=["Resource::<VpcFlowLogsBucket3B29CF33.Arn>/*"],
+                ),
+                NagPackSuppression(
+                    id="AwsSolutions-IAM5",
+                    reason=f"{ACCEPTED}: Glue table wildcard is required to query all tables in "
+                    "the vpc_flow_logs database via Athena.",
+                    applies_to=[
+                        "Resource::arn:aws:glue:us-east-1:554812291621:table/<VpcFlowLogsDatabase>/*"
+                    ],
+                ),
+                NagPackSuppression(
+                    id="AwsSolutions-IAM5",
+                    reason=f"{ACCEPTED}: S3 object-level actions on Athena results bucket require "
+                    "the /* wildcard to read/write/delete individual query result objects.",
+                    applies_to=["Resource::<AthenaResultsBucket879938FA.Arn>/*"],
+                ),
+                NagPackSuppression(
+                    id="AwsSolutions-IAM5",
+                    reason=f"{ACCEPTED}: Athena reads ALB access log objects under the "
+                    "access/ prefix of the ALB logs bucket; S3 object reads need the wildcard.",
+                    applies_to=["Resource::<AlbLogsBucket9F12F2B8.Arn>/access/*"],
+                ),
+            ],
+        )
 
     # --- CICD Bot / CDK Role Policy ---
     _suppress_by_path(
