@@ -1,3 +1,5 @@
+import datetime
+
 from django.contrib.gis.db import models
 from django.utils.translation import gettext as _
 
@@ -165,9 +167,60 @@ class BenthicAttributeGrowthFormLifeHistory(BaseModel):
         )
 
 
+# Top-level benthic categories that take a bleaching status
+BLEACHING_CATEGORY_HARD_CORAL = "Hard coral"
+BLEACHING_CATEGORY_SOFT_CORAL = "Soft coral"
+BLEACHING_CATEGORIES = (BLEACHING_CATEGORY_HARD_CORAL, BLEACHING_CATEGORY_SOFT_CORAL)
+
+BLEACHING_STATUS_NORMAL = 0
+BLEACHING_STATUS_PALE = 1
+BLEACHING_STATUS_PARTIALLY_BLEACHED = 2
+BLEACHING_STATUS_FULLY_BLEACHED = 3
+BLEACHING_STATUS_RECENT_MORTALITY = 4
+# Data keys: SU/SE percent and amount object keys, and the CSV column suffixes built from them
+BLEACHING_STATUS_KEYS = (
+    (BLEACHING_STATUS_NORMAL, "normal"),
+    (BLEACHING_STATUS_PALE, "pale"),
+    (BLEACHING_STATUS_PARTIALLY_BLEACHED, "partially_bleached"),
+    (BLEACHING_STATUS_FULLY_BLEACHED, "fully_bleached"),
+    (BLEACHING_STATUS_RECENT_MORTALITY, "recent_bleaching_mortality"),
+)
+# Display labels: model field choices, /choices/ bleachingstatuses, ingest values and obs output
+BLEACHING_STATUS_CHOICES = (
+    (BLEACHING_STATUS_NORMAL, "normal"),
+    (BLEACHING_STATUS_PALE, "pale"),
+    (BLEACHING_STATUS_PARTIALLY_BLEACHED, "partially bleached"),
+    (BLEACHING_STATUS_FULLY_BLEACHED, "fully bleached"),
+    (BLEACHING_STATUS_RECENT_MORTALITY, "recent bleaching mortality"),
+)
+
+_INCLUDE_BLEACHING_TRUE_STRINGS = {"true", "yes", "1"}
+
+
+def include_bleaching_value(value):
+    """
+    A collect record's include_bleaching as a bool. True, 1 and "true"/"yes"/"1" (any case) are
+    true; anything else, including a missing value, is false. The validator and the writer both
+    use this so they can't disagree.
+    """
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, int):
+        return value == 1
+    if isinstance(value, str):
+        return value.strip().lower() in _INCLUDE_BLEACHING_TRUE_STRINGS
+    return False
+
+
+BLEACHING_STATUS_CHOICES_UPDATED_ON = datetime.datetime(
+    2026, 11, 26, 1, 0, 0, 0, tzinfo=datetime.UTC
+)
+
+
 class BenthicLIT(TransectMethod):
     protocol = BENTHICLIT_PROTOCOL
     project_lookup = "transect__sample_event__site__project"
+    include_bleaching = models.BooleanField(default=False)
 
     transect = models.OneToOneField(
         BenthicTransect,
@@ -194,6 +247,9 @@ class ObsBenthicLIT(BaseModel, JSONMixin):
     attribute = models.ForeignKey(BenthicAttribute, on_delete=models.PROTECT)
     growth_form = models.ForeignKey(GrowthForm, on_delete=models.SET_NULL, null=True, blank=True)
     length = models.PositiveSmallIntegerField(verbose_name=_("length (cm)"))
+    bleaching_status = models.PositiveSmallIntegerField(
+        choices=BLEACHING_STATUS_CHOICES, null=True, blank=True
+    )
     notes = models.TextField(blank=True)
 
     class Meta:
@@ -208,6 +264,7 @@ class ObsBenthicLIT(BaseModel, JSONMixin):
 class BenthicPIT(TransectMethod):
     protocol = BENTHICPIT_PROTOCOL
     project_lookup = "transect__sample_event__site__project"
+    include_bleaching = models.BooleanField(default=False)
 
     transect = models.OneToOneField(
         BenthicTransect,
@@ -246,6 +303,9 @@ class ObsBenthicPIT(BaseModel, JSONMixin):
     attribute = models.ForeignKey(BenthicAttribute, on_delete=models.PROTECT)
     growth_form = models.ForeignKey(GrowthForm, on_delete=models.SET_NULL, null=True, blank=True)
     interval = models.DecimalField(max_digits=7, decimal_places=2)
+    bleaching_status = models.PositiveSmallIntegerField(
+        choices=BLEACHING_STATUS_CHOICES, null=True, blank=True
+    )
     notes = models.TextField(blank=True)
 
     class Meta:
