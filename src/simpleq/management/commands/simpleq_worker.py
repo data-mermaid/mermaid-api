@@ -9,6 +9,7 @@ from api.checks import (
     ENFORCED_ENVIRONMENTS,
     check_inference_settings,
     ensure_pinned_classifier_registered,
+    wait_for_migrations,
 )
 from api.models.classification import ClassifierRegistrationError
 from simpleq.queues import Queue
@@ -44,6 +45,7 @@ class Command(BaseCommand):
 
     def handle(self, *args, **options):
         queue_name = options.get("queue_name") or getattr(settings, "QUEUE_NAME")
+        wait_for_migrations()
         # Only the image-processing queue's worker invokes the inference Lambda;
         # a misconfigured deploy fails here, on the run_from_argv path that can
         # exit the process, instead of hanging inside the reloader's daemon thread.
