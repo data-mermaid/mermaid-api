@@ -267,7 +267,7 @@ class IndicatorSetViewSet(BaseProjectApiViewSet):
             return GFCRIndicatorSet.objects.none()
         return GFCRIndicatorSet.objects.filter(project_id=project_id, project__includes_gfcr=True)
 
-    def _save_data(self, record, serializer, request, instance=None):
+    def _save_data(self, record, serializer, request, instance=None, related=None):
         kwargs = {
             "data": record,
             "context": {"request": request},
@@ -275,21 +275,24 @@ class IndicatorSetViewSet(BaseProjectApiViewSet):
         if instance:
             kwargs["instance"] = instance
         serializer_instance = serializer(**kwargs)
+        # Parent FKs are passed as already-loaded instances so that validating
+        # each nested row doesn't run a SELECT for its parent.
+        related = related or {}
+        for field_name in related:
+            serializer_instance.fields.pop(field_name, None)
         serializer_instance.is_valid(raise_exception=True)
-        return serializer_instance.save()
-
-    def _delete_stale_nested_data(self, fk_field_name, fk_id, nested_model, nested_data):
-        if fk_id:
-            filter_args = {fk_field_name: fk_id}
-            existing = {str(fs.pk): fs for fs in nested_model.objects.filter(**filter_args)}
-            submitted = {fs_record["id"] for fs_record in nested_data if "id" in fs_record}
-
-            for fs_id in existing:
-                if fs_id not in submitted:
-                    existing[fs_id].delete()
+        return serializer_instance.save(**related)
 
     def _pop_nested_data(self, record, nested_data_key):
         return record.pop(nested_data_key) if nested_data_key in record else []
+
+    def _stale_children(self, existing, parent_id, nested_data):
+        submitted = {str(rec["id"]) for rec in nested_data if rec.get("id")}
+        return {
+            child_id
+            for child_id, child in existing.items()
+            if str(child.finance_solution_id) == parent_id and child_id not in submitted
+        }
 
     @transaction.atomic
     def _save(self, request, project_pk, pk=None, *args, **kwargs):
@@ -319,83 +322,127 @@ class IndicatorSetViewSet(BaseProjectApiViewSet):
             request.data, self.serializer_class, request, instance=indicator_set
         )
 
-        if pk:
-            # Delete stale finance solutions
-            self._delete_stale_nested_data(
-                "indicator_set", pk, GFCRFinanceSolution, finance_solutions_data
+        # Load existing nested rows once, scoped to the project.
+        existing_fs = {
+            str(fs.pk): fs
+            for fs in GFCRFinanceSolution.objects.filter(indicator_set__project_id=project_pk)
+        }
+        existing_inv_srcs = {
+            str(inv.pk): inv
+            for inv in GFCRInvestmentSource.objects.filter(
+                finance_solution__indicator_set__project_id=project_pk
             )
+        }
+        existing_revenues = {
+            str(rev.pk): rev
+            for rev in GFCRRevenue.objects.filter(
+                finance_solution__indicator_set__project_id=project_pk
+            )
+        }
+
+        nested_records = []
+        for fs_record in finance_solutions_data:
+            nested_records.append(
+                (
+                    fs_record,
+                    self._pop_nested_data(fs_record, "investment_sources"),
+                    self._pop_nested_data(fs_record, "revenues"),
+                )
+            )
+
+        # Work out stale rows
+        stale_fs_ids = set()
+        if pk:
+            submitted_fs_ids = {
+                str(fs_record["id"]) for fs_record in finance_solutions_data if fs_record.get("id")
+            }
+            stale_fs_ids = {
+                fs_id
+                for fs_id, fs in existing_fs.items()
+                if str(fs.indicator_set_id) == str(indicator_set.pk)
+                and fs_id not in submitted_fs_ids
+            }
+
+        stale_inv_src_ids = set()
+        stale_revenue_ids = set()
+        for fs_record, investment_sources_data, revenues_data in nested_records:
+            fs_id = str(fs_record.get("id") or "")
+            if fs_id in existing_fs:
+                stale_inv_src_ids |= self._stale_children(
+                    existing_inv_srcs, fs_id, investment_sources_data
+                )
+                stale_revenue_ids |= self._stale_children(existing_revenues, fs_id, revenues_data)
+
+        # Children of stale finance solutions are removed by the cascade.
+        for existing, stale_ids in (
+            (existing_inv_srcs, stale_inv_src_ids),
+            (existing_revenues, stale_revenue_ids),
+        ):
+            for child_id, child in list(existing.items()):
+                if child_id in stale_ids or str(child.finance_solution_id) in stale_fs_ids:
+                    del existing[child_id]
+
+        # Delete stale rows
+        if stale_inv_src_ids:
+            GFCRInvestmentSource.objects.filter(id__in=stale_inv_src_ids).delete()
+        if stale_revenue_ids:
+            GFCRRevenue.objects.filter(id__in=stale_revenue_ids).delete()
+        if stale_fs_ids:
+            GFCRFinanceSolution.objects.filter(id__in=stale_fs_ids).delete()
+            for fs_id in stale_fs_ids:
+                del existing_fs[fs_id]
 
         # Save finance solutions
-        for fs_record in finance_solutions_data:
-            investment_sources_data = self._pop_nested_data(fs_record, "investment_sources")
-            revenues_data = self._pop_nested_data(fs_record, "revenues")
-
-            fs_record["indicator_set"] = indicator_set.pk
-            if "id" in fs_record:
-                fs_instance = GFCRFinanceSolution.objects.get_or_none(
-                    id=fs_record["id"], indicator_set__project=project_pk
-                )
-            else:
-                fs_instance = None
-
-            if fs_instance:
-                # Delete stale investment sources
-                self._delete_stale_nested_data(
-                    "finance_solution",
-                    str(fs_instance.pk),
-                    GFCRInvestmentSource,
-                    investment_sources_data,
-                )
-
-                # Delete stale revenues
-                self._delete_stale_nested_data(
-                    "finance_solution", str(fs_instance.pk), GFCRRevenue, revenues_data
-                )
-
+        for fs_record, investment_sources_data, revenues_data in nested_records:
+            fs_instance = existing_fs.get(str(fs_record.get("id") or ""))
             fin_sol_record = self._save_data(
-                fs_record, GFCRFinanceSolutionSerializer, request, instance=fs_instance
+                fs_record,
+                GFCRFinanceSolutionSerializer,
+                request,
+                instance=fs_instance,
+                related={"indicator_set": indicator_set},
             )
+            fin_sol_id = str(fin_sol_record.pk)
+
+            has_revenues = bool(revenues_data) or any(
+                str(rev.finance_solution_id) == fin_sol_id for rev in existing_revenues.values()
+            )
+            if fin_sol_record.fs_type == "programmatic_co_financing" and has_revenues:
+                raise ValidationError(
+                    "Programmatic co-financing finance solutions cannot have revenues."
+                )
 
             # Save investment sources
             for investment_source_record in investment_sources_data:
-                investment_source_record["finance_solution"] = fin_sol_record.pk
-                if "id" in investment_source_record:
-                    inv_src_instance = GFCRInvestmentSource.objects.get_or_none(
-                        id=investment_source_record["id"],
-                        finance_solution__indicator_set__project=project_pk,
-                    )
-                else:
-                    inv_src_instance = None
-
+                inv_src_instance = existing_inv_srcs.get(
+                    str(investment_source_record.get("id") or "")
+                )
                 self._save_data(
                     investment_source_record,
                     GFCRInvestmentSourceSerializer,
                     request,
                     instance=inv_src_instance,
+                    related={"finance_solution": fin_sol_record},
                 )
 
             # Save revenues
             for revenue_record in revenues_data:
-                revenue_record["finance_solution"] = fin_sol_record.pk
-                if "id" in revenue_record:
-                    rev_instance = GFCRRevenue.objects.get_or_none(
-                        id=revenue_record["id"], finance_solution__indicator_set__project=project_pk
-                    )
-                else:
-                    rev_instance = None
-
+                rev_instance = existing_revenues.get(str(revenue_record.get("id") or ""))
                 self._save_data(
-                    revenue_record, GFCRRevenueSerializer, request, instance=rev_instance
+                    revenue_record,
+                    GFCRRevenueSerializer,
+                    request,
+                    instance=rev_instance,
+                    related={"finance_solution": fin_sol_record},
                 )
 
-            if (
-                fin_sol_record.fs_type == "programmatic_co_financing"
-                and fin_sol_record.revenues.exists()
-            ):
-                raise ValidationError(
-                    "Programmatic co-financing finance solutions cannot have revenues."
-                )
-
+        # Re-fetch so the response reflects the saved nested rows and doesn't
+        # trigger a query per finance solution.
+        indicator_set = (
+            GFCRIndicatorSet.objects.select_related("project")
+            .prefetch_related("finance_solutions__investment_sources", "finance_solutions__revenues")
+            .get(pk=indicator_set.pk)
+        )
         output_serializer = self.get_serializer(instance=indicator_set)
         return output_serializer.data
 
