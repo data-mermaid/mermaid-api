@@ -1,4 +1,3 @@
-import uuid
 from collections import defaultdict
 
 from django.core.exceptions import ObjectDoesNotExist
@@ -8,20 +7,11 @@ from django.forms.models import model_to_dict
 
 from api.models import Project, ProjectProfile, Revision, SampleEvent
 from api.resources.sampleunitmethods.sample_unit_methods import SampleUnitMethodView
+from api.utils import normalize_uuid
 from api.utils.sample_unit_methods import get_project
 from ...utils.project import delete_project
 from ...utils.q import submit_job
 from .utils import create_view_request
-
-
-def _normalize_uuid(value):
-    """Canonical string form so "ABC..." and "abc..." compare equal."""
-    if value is None:
-        return None
-    try:
-        return str(uuid.UUID(str(value)))
-    except ValueError:
-        return str(value)
 
 
 def _authorized_project_id(record, model_class, record_id):
@@ -34,13 +24,13 @@ def _authorized_project_id(record, model_class, record_id):
     proj = record.get("project")
     if proj is None and model_class == Project:
         proj = record_id
-    return _normalize_uuid(proj)
+    return normalize_uuid(proj)
 
 
 def _instance_project_id(instance):
     if isinstance(instance, Project):
-        return _normalize_uuid(instance.pk)
-    return _normalize_uuid(getattr(instance, "project_id", None))
+        return normalize_uuid(instance.pk)
+    return normalize_uuid(getattr(instance, "project_id", None))
 
 
 def _wrong_project(instance, record, model_class, record_id):
@@ -173,8 +163,6 @@ def apply_changes(request, serializer, record, force=False):
 
     instance = None
     last_revision_num = record.get("_last_revision_num")
-    if force is False and _has_push_conflict(record_id, last_revision_num):
-        return 409, "Conflict", None
 
     if last_revision_num is not None:
         try:
@@ -188,13 +176,18 @@ def apply_changes(request, serializer, record, force=False):
 
         # Refuse to update a record that belongs to a different project than the one
         # the push was authorized against, and refuse to move it to another project
-        # (card 2257). To pass, record["project"] must equal the instance's project.
+        # (card 2257). Checked before the conflict check below: a 409 returned first
+        # would make _update_source_record serialize the other project's record by
+        # its unscoped id and leak its fields (e.g. email/role).
         if _wrong_project(instance, record, model_class, record_id):
             return 403, "Forbidden", "Record belongs to a different project"
 
         status_code = 200
     else:
         status_code = 201
+
+    if force is False and _has_push_conflict(record_id, last_revision_num):
+        return 409, "Conflict", None
 
     s = serializer(instance=instance, data=record, context={"request": request})
 

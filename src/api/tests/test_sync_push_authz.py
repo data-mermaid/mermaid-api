@@ -132,3 +132,61 @@ def test_push_cross_project_profile_delete_leaks_no_record_fields(
     assert result["status_code"] == 403
     assert ProjectProfile.objects.filter(pk=victim_pp.pk).exists()  # not deleted
     assert "victim-2257@example.invalid" not in json.dumps(result)  # no leaked email
+
+
+def test_push_cross_project_profile_update_conflict_leaks_no_record_fields(
+    db_setup, api_client1, project1, project2
+):
+    # A would-be 409 (stale revision) on a cross-project project_profiles UPDATE must
+    # return 403 before the conflict check runs, so the other project's email/role are
+    # never serialized into the 409 response (card 2257).
+    from api.models import Revision
+
+    victim = Profile.objects.create(
+        email="victim-2257b@example.invalid", first_name="V", last_name="P"
+    )
+    victim_pp = ProjectProfile.objects.create(
+        project=project2, profile=victim, role=ProjectProfile.ADMIN
+    )
+    Revision.create_from_instance(victim_pp)  # revision_num now > the stale 0 below
+    payload = {
+        "project_profiles": [
+            {
+                "id": str(victim_pp.pk),
+                "project": str(project1.pk),
+                "profile": str(victim.pk),
+                "role": ProjectProfile.READONLY,
+                "_last_revision_num": 0,
+            }
+        ]
+    }
+    response = api_client1.post("/v1/push/", payload, format="json")
+    assert response.status_code == 200
+    result = response.json()["project_profiles"][0]
+    assert result["status_code"] == 403
+    victim_pp.refresh_from_db()
+    assert victim_pp.role == ProjectProfile.ADMIN  # unchanged
+    assert "victim-2257b@example.invalid" not in json.dumps(result)  # no leaked email
+
+
+def test_push_stale_collect_record_delete_returns_404_not_403(
+    db_setup, api_client1, project1, profile1
+):
+    # A collect record deleted on another device no longer exists on the server. The
+    # push DELETE must get a 404 (drop the stale record) rather than a 403, which the
+    # webapp reads as "whole project not syncable" (card 2257).
+    import uuid as _uuid
+
+    payload = {
+        "collect_records": [
+            {
+                "id": str(_uuid.uuid4()),
+                "project": str(project1.pk),
+                "profile": str(profile1.pk),
+                "_deleted": True,
+            }
+        ]
+    }
+    response = api_client1.post("/v1/push/", payload, format="json")
+    assert response.status_code == 200
+    assert response.json()["collect_records"][0]["status_code"] == 404

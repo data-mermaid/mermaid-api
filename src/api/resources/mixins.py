@@ -226,14 +226,19 @@ class OrFilterSetMixin:
 
 class SampleUnitMethodEditMixin:
     def edit_sample_unit(self, request, pk, project_pk):
-        # `owner` is a Profile id. Accept it only for a member of the URL project;
-        # otherwise the collect record goes to the caller.
+        # `owner` is a Profile id. Accept it only for a collector/admin of the URL
+        # project; otherwise (incl. a read-only member) the record goes to the caller,
+        # so it is not assigned to someone who cannot resubmit it.
         owner_id = request.data.get("owner")
         owner_pp = None
         if isinstance(owner_id, str) and is_uuid(owner_id):
             owner_pp = (
                 ProjectProfile.objects.select_related("profile")
-                .filter(project_id=project_pk, profile_id=owner_id)
+                .filter(
+                    project_id=project_pk,
+                    profile_id=owner_id,
+                    role__gte=ProjectProfile.COLLECTOR,
+                )
                 .first()
             )
         collect_record_owner = owner_pp.profile if owner_pp else request.user.profile
@@ -325,15 +330,6 @@ class CopyRecordsMixin:
             if new_record is None:
                 transaction.savepoint_rollback(save_point_id)
                 raise exceptions.ValidationError(f"Original id does not exist [{original_id}]")
-
-            # Only copy from a project the caller belongs to; else any member could
-            # clone (and read) another project's records (BOLA, card 2247). Kept
-            # outside the try/except below so the 403 is not re-wrapped as a 500.
-            if not ProjectProfile.objects.filter(
-                project_id=new_record.project_id, profile=profile
-            ).exists():
-                transaction.savepoint_rollback(save_point_id)
-                raise exceptions.PermissionDenied(f"No access to source record [{original_id}]")
 
             try:
                 new_record.id = None
