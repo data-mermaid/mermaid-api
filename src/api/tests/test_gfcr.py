@@ -2,11 +2,14 @@ import shutil
 from datetime import date
 
 import pytest
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from api.models import (
     GFCRFinanceSolution,
     GFCRIndicatorSet,
+    GFCRInvestmentSource,
     GFCRRevenue,
     ProjectProfile,
     RestrictedProjectSummarySampleEvent,
@@ -685,6 +688,163 @@ def test_finance_solution_rejects_revenues_on_programmatic_co_financing(
     )
     assert response.status_code == 400
     assert GFCRRevenue.objects.count() == 0
+
+
+def _create_indicator_set_with_nested(project, num_finance_solutions):
+    ind_set = GFCRIndicatorSet.objects.create(
+        project=project,
+        title="Baseline",
+        report_date="2024-02-10",
+        indicator_set_type="report",
+        f4_start_date=date(1970, 1, 1),
+        f4_end_date=date(2024, 4, 19),
+    )
+    for n in range(num_finance_solutions):
+        fs = GFCRFinanceSolution.objects.create(
+            indicator_set=ind_set, name=f"FS {n}", fs_type="business", sector="ce_waste_management"
+        )
+        for i in range(2):
+            GFCRInvestmentSource.objects.create(
+                finance_solution=fs,
+                investment_source="public",
+                investment_type="grant",
+                investment_amount=i,
+            )
+            GFCRRevenue.objects.create(
+                finance_solution=fs, revenue_type="debt_conversion", revenue_amount=i
+            )
+    return ind_set
+
+
+def _nested_put_payload(ind_set, project):
+    """Keep all but the first finance solution and add a new one. For each kept finance
+    solution, update its first investment source and revenue, drop the second and add
+    a new one."""
+    finance_solutions = []
+    expected = {}
+    existing_fss = list(ind_set.finance_solutions.order_by("name"))
+    deleted_fs_id = str(existing_fss[0].pk)
+    for fs in existing_fss[1:]:
+        inv_srcs = list(fs.investment_sources.order_by("investment_amount"))
+        revenues = list(fs.revenues.order_by("revenue_amount"))
+        finance_solutions.append(
+            {
+                **_FS_BASE,
+                "id": str(fs.pk),
+                "name": f"{fs.name} updated",
+                "investment_sources": [
+                    {
+                        "id": str(inv_srcs[0].pk),
+                        "investment_source": "private",
+                        "investment_type": "grant",
+                        "investment_amount": "10.00",
+                    },
+                    {
+                        "investment_source": "gfcr",
+                        "investment_type": "equity",
+                        "investment_amount": "20.00",
+                    },
+                ],
+                "revenues": [
+                    {
+                        "id": str(revenues[0].pk),
+                        "revenue_type": "ecotourism",
+                        "revenue_amount": "30.00",
+                    },
+                    {"revenue_type": "green_tax", "revenue_amount": "40.00"},
+                ],
+            }
+        )
+        expected[f"{fs.name} updated"] = {
+            "id": str(fs.pk),
+            "kept_inv_src_id": str(inv_srcs[0].pk),
+            "deleted_inv_src_id": str(inv_srcs[1].pk),
+            "kept_revenue_id": str(revenues[0].pk),
+            "deleted_revenue_id": str(revenues[1].pk),
+        }
+    finance_solutions.append(
+        {
+            **_FS_BASE,
+            "name": "New FS",
+            "investment_sources": [
+                {
+                    "investment_source": "gfcr",
+                    "investment_type": "equity",
+                    "investment_amount": "20.00",
+                }
+            ],
+            "revenues": [{"revenue_type": "green_tax", "revenue_amount": "40.00"}],
+        }
+    )
+    payload = _fs_put_payload(ind_set, project, {})
+    payload["finance_solutions"] = finance_solutions
+    return payload, expected, deleted_fs_id
+
+
+def _put_nested_and_capture(api_client, project, num_finance_solutions):
+    ind_set = _create_indicator_set_with_nested(project, num_finance_solutions)
+    payload, expected, deleted_fs_id = _nested_put_payload(ind_set, project)
+    url = reverse("indicatorset-detail", kwargs={"project_pk": project.pk, "pk": ind_set.id})
+    with CaptureQueriesContext(connection) as ctx:
+        response = api_client.put(url, data=payload, format="json")
+    assert response.status_code == 200, response.json()
+
+    fss = {fs["name"]: fs for fs in response.json()["finance_solutions"]}
+    assert len(fss) == num_finance_solutions
+    assert deleted_fs_id not in {fs["id"] for fs in fss.values()}
+    assert not GFCRFinanceSolution.objects.filter(pk=deleted_fs_id).exists()
+    for name, exp in expected.items():
+        fs = fss[name]
+        assert fs["id"] == exp["id"]
+
+        inv_srcs = fs["investment_sources"]
+        assert len(inv_srcs) == 2
+        inv_src_ids = {inv["id"] for inv in inv_srcs}
+        assert exp["kept_inv_src_id"] in inv_src_ids
+        assert exp["deleted_inv_src_id"] not in inv_src_ids
+        kept_inv = next(inv for inv in inv_srcs if inv["id"] == exp["kept_inv_src_id"])
+        new_inv = next(inv for inv in inv_srcs if inv["id"] != exp["kept_inv_src_id"])
+        assert (kept_inv["investment_source"], kept_inv["investment_amount"]) == (
+            "private",
+            "10.00",
+        )
+        assert (new_inv["investment_source"], new_inv["investment_amount"]) == ("gfcr", "20.00")
+
+        revenues = fs["revenues"]
+        assert len(revenues) == 2
+        revenue_ids = {rev["id"] for rev in revenues}
+        assert exp["kept_revenue_id"] in revenue_ids
+        assert exp["deleted_revenue_id"] not in revenue_ids
+        kept_rev = next(rev for rev in revenues if rev["id"] == exp["kept_revenue_id"])
+        new_rev = next(rev for rev in revenues if rev["id"] != exp["kept_revenue_id"])
+        assert (kept_rev["revenue_type"], kept_rev["revenue_amount"]) == ("ecotourism", "30.00")
+        assert (new_rev["revenue_type"], new_rev["revenue_amount"]) == ("green_tax", "40.00")
+
+    new_fs = fss["New FS"]
+    assert [inv["investment_source"] for inv in new_fs["investment_sources"]] == ["gfcr"]
+    assert [rev["revenue_type"] for rev in new_fs["revenues"]] == ["green_tax"]
+
+    return [q["sql"] for q in ctx.captured_queries]
+
+
+def _non_write_queries(sqls):
+    return [sql for sql in sqls if not sql.lstrip().upper().startswith(("INSERT", "UPDATE"))]
+
+
+def test_update_indicator_set_nested_query_count_does_not_scale(
+    db_setup, api_client1, project1, project_profile1
+):
+    project1.includes_gfcr = True
+    project1.save()
+
+    # Warm up any per-process caches so they don't skew the first measured request.
+    _put_nested_and_capture(api_client1, project1, 2)
+    small = _put_nested_and_capture(api_client1, project1, 3)
+    large = _put_nested_and_capture(api_client1, project1, 6)
+
+    small_reads = _non_write_queries(small)
+    large_reads = _non_write_queries(large)
+    assert len(large_reads) == len(small_reads), "\n".join(large_reads)
 
 
 def test_choices_new_gfcr_keys(db_setup, api_client1):

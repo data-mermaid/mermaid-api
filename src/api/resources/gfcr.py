@@ -440,7 +440,9 @@ class IndicatorSetViewSet(BaseProjectApiViewSet):
         # trigger a query per finance solution.
         indicator_set = (
             GFCRIndicatorSet.objects.select_related("project")
-            .prefetch_related("finance_solutions__investment_sources", "finance_solutions__revenues")
+            .prefetch_related(
+                "finance_solutions__investment_sources", "finance_solutions__revenues"
+            )
             .get(pk=indicator_set.pk)
         )
         output_serializer = self.get_serializer(instance=indicator_set)
