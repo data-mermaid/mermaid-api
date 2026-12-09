@@ -5,13 +5,16 @@ from django.contrib.gis.geos import Point
 from django.test import Client
 
 from api.models import (
+    BenthicAttribute,
     CollectRecord,
     Management,
     Notification,
     Profile,
+    Project,
     ProjectProfile,
     SampleEvent,
     Site,
+    Tag,
 )
 
 
@@ -196,7 +199,31 @@ def test_delete_view_rejecting_replacement_keeps_management_with_crs_only(db, pr
     assert cr.data["sample_event"]["management"] == str(mgmt.pk)  # not reassigned
 
 
-def test_delete_view_requires_replacement_when_only_crs_exist(db, project1):
+def test_delete_view_requires_replacement_for_cr_only_with_candidate(db, project1):
+    # Collect records reference it and the project has another management to point them
+    # at, so a blank replacement is rejected rather than blanking the CRs.
+    user = _staff(["view_management", "delete_management"])
+    client = Client()
+    client.force_login(user)
+
+    mgmt = Management.objects.create(name="vt2293-A", project=project1)
+    Management.objects.create(name="vt2293-A2", project=project1)  # same-project candidate
+    cr = _collect_record(project1, mgmt)
+
+    resp = client.post(
+        f"/admin/api/management/{mgmt.pk}/delete/",
+        {"replacement_obj": "", "post": "yes"},
+    )
+    assert resp.status_code == 302
+    assert Management.objects.filter(pk=mgmt.pk).exists()  # not deleted
+    cr.refresh_from_db()
+    assert cr.data["sample_event"]["management"] == str(mgmt.pk)  # not blanked
+
+
+def test_delete_view_deletes_cr_only_management_without_candidate(db, project1):
+    # Only collect records reference it and the project has no other management to
+    # reassign to. Requiring a replacement here would make the management undeletable,
+    # so the delete proceeds and blanks the CR management (card 2293).
     user = _staff(["view_management", "delete_management"])
     client = Client()
     client.force_login(user)
@@ -209,6 +236,84 @@ def test_delete_view_requires_replacement_when_only_crs_exist(db, project1):
         {"replacement_obj": "", "post": "yes"},
     )
     assert resp.status_code == 302
-    assert Management.objects.filter(pk=mgmt.pk).exists()  # not deleted
+    assert not Management.objects.filter(pk=mgmt.pk).exists()  # deleted
     cr.refresh_from_db()
-    assert cr.data["sample_event"]["management"] == str(mgmt.pk)  # not blanked
+    assert cr.data["sample_event"]["management"] == ""  # blanked
+
+
+def test_delete_view_rejects_non_uuid_replacement_without_500(
+    db, project1, country1, reef_type1, reef_zone1, reef_exposure1
+):
+    # A non-UUID replacement_obj must not reach the pk lookup (which raises ValidationError
+    # -> 500); it redirects back with the error, preserving the query string (_popup etc.).
+    user = _staff(["view_management", "delete_management"])
+    client = Client()
+    client.force_login(user)
+
+    mgmt = Management.objects.create(name="vt2293-A", project=project1)
+    se = _sample_event(project1, mgmt, country1, reef_type1, reef_zone1, reef_exposure1)
+
+    resp = client.post(
+        f"/admin/api/management/{mgmt.pk}/delete/?_popup=1",
+        {"replacement_obj": "not-a-uuid", "post": "yes"},
+    )
+    assert resp.status_code == 302  # not 500
+    assert resp.url == f"/admin/api/management/{mgmt.pk}/delete/?_popup=1"  # query string kept
+    se.refresh_from_db()
+    assert se.management_id == mgmt.id
+    assert Management.objects.filter(pk=mgmt.pk).exists()
+
+
+def test_attribute_delete_view_denies_reassignment_without_delete_permission(
+    db, benthic_attribute_1, benthic_attribute_2
+):
+    # Same pre-existing gap as ManagementAdmin: AttributeAdmin.delete_view reassigned
+    # observations/collect records before super() checked delete permission.
+    user = _staff(["view_benthicattribute"])
+    client = Client()
+    client.force_login(user)
+
+    resp = client.post(
+        f"/admin/api/benthicattribute/{benthic_attribute_1.pk}/delete/",
+        {"replacement_obj": str(benthic_attribute_2.pk), "post": "yes"},
+    )
+    assert resp.status_code == 403  # delete denied
+    assert BenthicAttribute.objects.filter(pk=benthic_attribute_1.pk).exists()
+
+
+def test_tag_delete_view_denies_retag_without_delete_permission(db):
+    proj = Project.objects.create(name="vt2293-tagproj")
+    tag = Tag.objects.create(name="vt2293-tag")
+    replacement = Tag.objects.create(name="vt2293-tag2")
+    proj.tags.add(tag)
+
+    user = _staff(["view_tag"])
+    client = Client()
+    client.force_login(user)
+
+    resp = client.post(
+        f"/admin/api/tag/{tag.pk}/delete/",
+        {"replacement_obj": str(replacement.pk), "post": "yes"},
+    )
+    assert resp.status_code == 403  # delete denied
+    assert Tag.objects.filter(pk=tag.pk).exists()
+    assert list(proj.tags.all()) == [tag]  # not retagged
+
+
+def test_tag_delete_view_blank_replacement_adds_no_empty_tag(db):
+    proj = Project.objects.create(name="vt2293-tagproj")
+    tag = Tag.objects.create(name="vt2293-tag")
+    proj.tags.add(tag)
+
+    user = _staff(["view_tag", "delete_tag"])
+    client = Client()
+    client.force_login(user)
+
+    resp = client.post(
+        f"/admin/api/tag/{tag.pk}/delete/",
+        {"replacement_obj": "", "post": "yes"},
+    )
+    assert resp.status_code == 302
+    assert not Tag.objects.filter(pk=tag.pk).exists()  # deleted
+    assert not Tag.objects.filter(name="").exists()  # no blank tag created
+    assert proj.tags.count() == 0

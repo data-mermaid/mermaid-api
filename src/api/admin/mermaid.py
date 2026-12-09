@@ -38,6 +38,7 @@ from ..models import (
     Visibility,
 )
 from ..reports.formatters import MULTI_VALUE_SEPARATOR
+from ..utils import is_uuid
 from ..utils.notification import add_notification
 from ..utils.project import delete_project
 from .base import BaseAdmin, is_autocomplete_request
@@ -369,8 +370,12 @@ class ManagementAdmin(BaseAdmin):
         if request.method == "POST" and self.has_delete_permission(request, obj):
             replacement_obj = request.POST.get("replacement_obj")
 
-            # Collect records need a replacement too, or the loop below blanks their management.
-            needs_replacement = atleast_one_se or crs.exists()
+            # Sample events have a protected FK, so they always need a valid replacement.
+            # Collect records only need one when the project has another management to
+            # point them at; with no candidate (and no sample events) the delete proceeds
+            # and blanks their management, as it did before this change -- otherwise a
+            # management only collect records reference could never be deleted.
+            needs_replacement = atleast_one_se or (crs.exists() and other_objs.exists())
             if (replacement_obj is None or replacement_obj == "") and needs_replacement:
                 self.message_user(
                     request,
@@ -379,11 +384,13 @@ class ManagementAdmin(BaseAdmin):
                     level=messages.ERROR,
                 )
                 # Don't fall through: super() would delete a management only collect records reference.
-                return HttpResponseRedirect(request.path)
+                return HttpResponseRedirect(request.get_full_path())
 
-            if (
-                replacement_obj
-                and not Management.objects.filter(pk=replacement_obj, project=obj.project)
+            # is_uuid first so a non-UUID replacement_obj gives this error, not a 500 from
+            # the pk lookup raising ValidationError.
+            if replacement_obj and (
+                not is_uuid(replacement_obj)
+                or not Management.objects.filter(pk=replacement_obj, project=obj.project)
                 .exclude(pk=obj.pk)
                 .exists()
             ):
@@ -392,7 +399,7 @@ class ManagementAdmin(BaseAdmin):
                     "The replacement must belong to the same project.",
                     level=messages.ERROR,
                 )
-                return HttpResponseRedirect(request.path)
+                return HttpResponseRedirect(request.get_full_path())
 
             # One transaction, so an error in the delete rolls back the reassignment.
             with transaction.atomic():
@@ -402,7 +409,14 @@ class ManagementAdmin(BaseAdmin):
                     cr.save()
 
                 ses.update(management=replacement_obj)
-                return super().delete_view(request, object_id, extra_context)
+                response = super().delete_view(request, object_id, extra_context)
+                # On a successful delete super() redirects to the changelist. If protected
+                # objects block it (e.g. a sample event created after ses.update above), it
+                # re-renders the confirmation page (200) and the object survives, so roll
+                # back the reassignment instead of committing it against a live management.
+                if not isinstance(response, HttpResponseRedirect):
+                    transaction.set_rollback(True)
+                return response
 
         return super().delete_view(request, object_id, extra_context)
 
@@ -510,12 +524,19 @@ class TagAdmin(BaseAdmin):
         if projects:
             extra_context.update({"projects": projects})
 
-        if request.method == "POST":
+        # Check delete permission here: super() only enforces it after the reassignment
+        # below, so view-only staff could otherwise retag every project first.
+        if request.method == "POST" and self.has_delete_permission(request):
             replacement_obj = request.POST.get("replacement_obj")
-            if replacement_obj is not None:
+            # Only reassign to a real replacement tag; a None/empty/invalid value would
+            # otherwise add a blank tag (p.tags.add('')) to every project.
+            replacement = None
+            if replacement_obj and is_uuid(replacement_obj):
+                replacement = Tag.objects.filter(pk=replacement_obj).first()
+            if replacement is not None:
                 for p in ps:
                     p.tags.remove(obj)
-                    p.tags.add(replacement_obj)
+                    p.tags.add(replacement)
 
         return super().delete_view(request, object_id, extra_context)
 
