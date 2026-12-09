@@ -41,6 +41,7 @@ from ..utils import (
     delete_instance_and_related_objects,
     get_extent,
     get_subclasses,
+    is_uuid,
     normalize_email,
     truthy,
 )
@@ -329,16 +330,23 @@ class ProjectViewSet(BaseApiViewSet):
     search_fields = ["$name", "$sites__country__name"]
 
     def perform_update(self, serializer):
-        # Unlocking is a staff action in the admin console, not an API write.
+        # Editing project settings (incl. unlocking) is blocked on a locked project;
+        # the permission class no longer blanket-blocks admin writes, so this is the
+        # enforcement point for the edit path.
         instance = serializer.instance
-        if instance is not None and instance.status == Project.LOCKED:
+        if instance is not None and not instance.is_open:
             raise exceptions.PermissionDenied(LOCKED_PROJECT_WRITE_MSG)
         super().perform_update(serializer)
 
     def _assert_project_not_locked(self, project_pk):
-        # Custom write actions bypass perform_update. A malformed pk matches nothing
-        # here and is rejected downstream.
-        if Project.objects.filter(pk=project_pk, status=Project.LOCKED).exists():
+        # Custom data-write actions (find_replace) bypass perform_update, so they call
+        # this directly. The pk is a URL string or an already-resolved UUID; only a
+        # malformed string needs guarding -- skip it (not a locked project; rejected
+        # downstream) so the UUIDField lookup never raises a 500.
+        if isinstance(project_pk, str) and not is_uuid(project_pk):
+            return
+        project = Project.objects.filter(pk=project_pk).first()
+        if project is not None and not project.is_open:
             raise exceptions.PermissionDenied(LOCKED_PROJECT_WRITE_MSG)
 
     def get_queryset(self):
@@ -695,7 +703,7 @@ class ProjectViewSet(BaseApiViewSet):
         except (exceptions.ParseError, Project.DoesNotExist):
             raise exceptions.ValidationError("Invalid or nonexistent project", code=400)
 
-        if project.status == Project.LOCKED:
+        if not project.is_open:
             raise exceptions.PermissionDenied(LOCKED_PROJECT_WRITE_MSG)
 
         qp_to_profile_id = request.data.get("to_profile")
@@ -741,7 +749,8 @@ class ProjectViewSet(BaseApiViewSet):
         permission_classes=[ProjectDataAdminPermission],
     )
     def add_profile(self, request, pk, *args, **kwargs):
-        self._assert_project_not_locked(pk)
+        # Membership management stays available on a locked project (so staff can still
+        # add/remove members and change roles without unlocking), so no lock check here.
         email = normalize_email(request.data.get("email"))
         if not email:
             raise exceptions.ValidationError(detail={"email": "Email is required"})

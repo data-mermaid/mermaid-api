@@ -14,7 +14,7 @@ from rest_framework.response import Response
 from ..exceptions import check_uuid
 from ..models import AuditRecord, ProjectProfile
 from ..notifications import notify_cr_owners_site_mr_deleted
-from ..permissions import ProjectDataAdminPermission
+from ..permissions import ProjectDataAdminPermission, ProjectNotLockedWritePermission
 from ..signals.classification import post_edit
 from ..utils import get_protected_related_objects, is_uuid, truthy
 from ..utils.duplicates import (
@@ -280,7 +280,14 @@ class SampleUnitMethodEditMixin:
         locked.delete()
 
     @transaction.atomic
-    @action(detail=True, methods=["PUT"], permission_classes=[ProjectDataAdminPermission])
+    @action(
+        detail=True,
+        methods=["PUT"],
+        # Converting a submitted sample unit back to a collect record is a data write,
+        # so gate it on the project being unlocked (the admin permission alone no longer
+        # blocks locked-project writes).
+        permission_classes=[ProjectNotLockedWritePermission & ProjectDataAdminPermission],
+    )
     def edit(self, request, project_pk, pk):
         try:
             collect_record = self.edit_sample_unit(request, pk, project_pk)

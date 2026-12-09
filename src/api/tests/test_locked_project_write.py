@@ -1,6 +1,6 @@
 from django.urls import reverse
 
-from api.models import Project, Site
+from api.models import Project, ProjectProfile, Site
 
 
 def _url(project):
@@ -37,14 +37,58 @@ def test_admin_can_edit_open_project(db_setup, api_client1, project1, project_pr
     assert project1.name == "renamed-open"
 
 
-def test_admin_cannot_add_profile_to_locked_project(
-    db_setup, api_client1, project1, project_profile1
-):
+def test_admin_can_add_profile_to_locked_project(db_setup, api_client1, project1, project_profile1):
+    # Membership management stays available on a locked project so staff can manage
+    # access without unlocking (card 2258 review).
     project1.status = Project.LOCKED
     project1.save()
     url = reverse("project-add-profile", args=[str(project1.pk)])
-    response = api_client1.post(url, {"email": "newperson@example.com"}, format="json")
-    assert response.status_code == 403
+    response = api_client1.post(url, {"email": "newperson@example.invalid"}, format="json")
+    assert response.status_code == 200
+    assert ProjectProfile.objects.filter(
+        project=project1, profile__email="newperson@example.invalid"
+    ).exists()
+
+
+def test_admin_can_remove_member_on_locked_project(
+    db_setup, api_client1, project1, project_profile1, profile2
+):
+    pp = ProjectProfile.objects.create(
+        project=project1, profile=profile2, role=ProjectProfile.COLLECTOR
+    )
+    project1.status = Project.LOCKED
+    project1.save()
+    response = api_client1.delete(
+        f"/v1/projects/{project1.pk}/project_profiles/{pp.pk}/", format="json"
+    )
+    assert response.status_code == 204
+    assert not ProjectProfile.objects.filter(pk=pp.pk).exists()
+
+
+def test_admin_can_change_role_on_locked_project(
+    db_setup, api_client1, project1, project_profile1, profile2
+):
+    pp = ProjectProfile.objects.create(
+        project=project1, profile=profile2, role=ProjectProfile.COLLECTOR
+    )
+    project1.status = Project.LOCKED
+    project1.save()
+    response = api_client1.patch(
+        f"/v1/projects/{project1.pk}/project_profiles/{pp.pk}/",
+        {"role": ProjectProfile.READONLY},
+        format="json",
+    )
+    assert response.status_code == 200
+    pp.refresh_from_db()
+    assert pp.role == ProjectProfile.READONLY
+
+
+def test_admin_can_delete_locked_project(db_setup, api_client1, project1, project_profile1):
+    project1.status = Project.LOCKED
+    project1.save()
+    response = api_client1.delete(_url(project1))
+    assert response.status_code in (202, 204)
+    assert not Project.objects.filter(pk=project1.pk).exists()
 
 
 def test_admin_cannot_transfer_sample_units_on_locked_project(
@@ -58,15 +102,33 @@ def test_admin_cannot_transfer_sample_units_on_locked_project(
 
 
 def test_admin_cannot_find_and_replace_sites_on_locked_project(
-    db_setup, api_client1, project1, project_profile1
+    db_setup,
+    api_client1,
+    project1,
+    project_profile1,
+    site1,
+    country1,
+    reef_type1,
+    reef_zone1,
+    reef_exposure1,
 ):
+    find_site = Site.objects.create(
+        project=project1,
+        name="find-site",
+        location=site1.location,
+        country=country1,
+        reef_type=reef_type1,
+        reef_zone=reef_zone1,
+        exposure=reef_exposure1,
+    )
     project1.status = Project.LOCKED
     project1.save()
     url = reverse("project-find-and-replace-sites", args=[str(project1.pk)])
     response = api_client1.put(
-        url, {"find": [str(project1.pk)], "replace": str(project1.pk)}, format="json"
+        url, {"find": [str(find_site.pk)], "replace": str(site1.pk)}, format="json"
     )
     assert response.status_code == 403
+    assert Site.objects.filter(pk=find_site.pk).exists()  # merge blocked, source kept
 
 
 def test_find_and_replace_blocked_when_replacement_in_locked_project(
