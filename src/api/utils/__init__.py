@@ -276,7 +276,7 @@ def is_uuid(val):
     try:
         uuid.UUID(val)
         return True
-    except (ValueError, TypeError) as _:
+    except (ValueError, TypeError, AttributeError) as _:
         return False
 
 

@@ -184,6 +184,14 @@ def apply_changes(request, serializer, record, force=False):
 
         status_code = 200
     else:
+        # POST path. CreateOrUpdateSerializerMixin.create silently falls back to an
+        # update when the id already exists, so apply the same cross-project guard
+        # here (card 2257); otherwise a POST carrying another project's record id
+        # would overwrite and reassign it. A matching-project id is an authorized
+        # same-owner retry, and a missing row is a genuine create - both proceed.
+        existing = model_class.objects.filter(pk=record_id).first()
+        if existing is not None and _wrong_project(existing, record, model_class, record_id):
+            return 403, "Forbidden", "Record belongs to a different project"
         status_code = 201
 
     if force is False and _has_push_conflict(record_id, last_revision_num):

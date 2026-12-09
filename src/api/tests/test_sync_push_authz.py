@@ -103,6 +103,42 @@ def test_push_malformed_collect_record_id_fails_only_that_record(
     assert response.json()["collect_records"][0]["status_code"] == 400
 
 
+def test_push_non_string_collect_record_id_fails_only_that_record(
+    db_setup, api_client1, project1, profile1
+):
+    # A non-string id (e.g. 42) must not escape is_uuid as an AttributeError and
+    # abort the batch; it fails that one record like any other malformed id.
+    payload = {
+        "collect_records": [
+            {
+                "id": 42,
+                "project": str(project1.pk),
+                "profile": str(profile1.pk),
+                "_deleted": True,
+            }
+        ]
+    }
+    response = api_client1.post("/v1/push/", payload, format="json")
+    assert response.status_code == 200
+    assert response.json()["collect_records"][0]["status_code"] == 400
+
+
+def test_apply_changes_post_existing_id_rejects_wrong_project(
+    db_setup, site1, project1, project2, profile1
+):
+    # POST (no _last_revision_num) carrying another project's existing record id must
+    # be refused: the create fallback would otherwise update and reassign it (card 2257).
+    from api.resources.sync.push import apply_changes
+
+    request = MockRequest(profile=profile1)
+    record = {"id": str(site1.pk), "project": str(project2.pk), "name": "hijack"}
+    status_code, _, _ = apply_changes(request, PSiteViewSet.serializer_class, record, force=True)
+    assert status_code == 403
+    site1.refresh_from_db()
+    assert site1.project_id == project1.pk
+    assert site1.name != "hijack"
+
+
 def test_push_cross_project_profile_delete_leaks_no_record_fields(
     db_setup, api_client1, project1, project2, project_profile1
 ):
