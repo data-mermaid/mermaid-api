@@ -1,6 +1,10 @@
+import logging
+import threading
+
 from django.conf import settings
 from django.core.checks import Error
 from django.db import connection, transaction
+from django.db.migrations.executor import MigrationExecutor
 
 from api.models import Classifier
 
@@ -17,6 +21,22 @@ ENFORCED_ENVIRONMENTS = ("dev", "prod")
 
 # Arbitrary constant key for the Postgres advisory lock that serializes registration.
 CLASSIFIER_REGISTRATION_LOCK = 7_302_451
+
+MIGRATION_WAIT_SECONDS = 10
+
+logger = logging.getLogger(__name__)
+
+
+def wait_for_migrations(stop_event=None):
+    stop_event = stop_event or threading.Event()
+    while not stop_event.is_set():
+        executor = MigrationExecutor(connection)
+        pending = executor.migration_plan(executor.loader.graph.leaf_nodes())
+        connection.close()
+        if not pending:
+            return
+        logger.warning(f"Waiting for {len(pending)} unapplied migration(s)")
+        stop_event.wait(MIGRATION_WAIT_SECONDS)
 
 
 def check_inference_settings(app_configs=None, **kwargs):
