@@ -259,6 +259,7 @@ class GFCRIndicatorSetSerializer(BaseAPISerializer):
 class IndicatorSetViewSet(BaseProjectApiViewSet):
     serializer_class = GFCRIndicatorSetSerializer
     project_lookup = "project"
+    # Any authenticated user may read; writes require project admin.
     permission_classes = [ProjectDataAdminPermission | AuthenticatedReadOnlyPermission]
 
     def get_queryset(self):
