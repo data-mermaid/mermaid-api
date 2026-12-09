@@ -5,8 +5,9 @@ from unittest.mock import patch
 import pytest
 from django.core.files.base import ContentFile
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.db import transaction
+from django.db import connection, transaction
 from django.test import override_settings
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from api.models import Annotation, CollectRecord, Image, Point
@@ -237,6 +238,279 @@ def test_edit_machine_annotation(
             assert anno["is_confirmed"] is True
         elif anno_id_2 == anno["id"]:
             assert anno["is_confirmed"] is False
+
+
+def _patch_changed_user_annotations(
+    api_client, url, image, num_changed, benthic_attribute, new_benthic_attribute
+):
+    # Each changed point edits its existing user annotation and adds a new one, so
+    # both the bulk update and bulk create paths run for every size.
+    num_points = 10
+    Point.objects.filter(image=image).delete()
+    points = Point.objects.bulk_create(
+        [Point(image=image, row=i, column=i) for i in range(num_points)]
+    )
+    existing = Annotation.objects.bulk_create(
+        [Annotation(point=pnt, benthic_attribute=benthic_attribute, score=100) for pnt in points]
+    )
+
+    payload_points = []
+    for i, (pnt, anno) in enumerate(zip(points, existing)):
+        anno_data = {
+            "id": str(anno.pk),
+            "benthic_attribute": str(benthic_attribute.pk),
+            "growth_form": None,
+            "is_confirmed": False,
+        }
+        annotations = [anno_data]
+        if i < num_changed:
+            anno_data["benthic_attribute"] = str(new_benthic_attribute.pk)
+            anno_data["is_confirmed"] = True
+            annotations.append(
+                {
+                    "benthic_attribute": str(new_benthic_attribute.pk),
+                    "growth_form": None,
+                    "is_confirmed": False,
+                }
+            )
+        payload_points.append({"id": str(pnt.pk), "annotations": annotations})
+
+    with CaptureQueriesContext(connection) as ctx:
+        response = api_client.patch(url, {"points": payload_points}, format="json")
+    assert response.status_code == 200, response.content
+
+    changed = Annotation.objects.filter(point__image=image, benthic_attribute=new_benthic_attribute)
+    assert changed.filter(id__in=[a.id for a in existing], is_confirmed=True).count() == num_changed
+    assert changed.exclude(id__in=[a.id for a in existing]).count() == num_changed
+    assert not changed.exclude(score=100).exists()
+    return len(ctx.captured_queries)
+
+
+def test_patch_user_annotations_query_count_is_constant(
+    db_setup,
+    api_client1,
+    project1,
+    image,
+    benthic_attribute_1,
+    benthic_attribute_4,
+):
+    url = reverse("image-detail", kwargs={"project_pk": str(project1.pk), "pk": str(image.pk)})
+
+    one = _patch_changed_user_annotations(
+        api_client1, url, image, 1, benthic_attribute_1, benthic_attribute_4
+    )
+    ten = _patch_changed_user_annotations(
+        api_client1, url, image, 10, benthic_attribute_1, benthic_attribute_4
+    )
+    assert one == ten
+
+
+def test_patch_user_annotation_unknown_benthic_attribute(
+    db_setup, api_client1, project1, image, point
+):
+    url = reverse("image-detail", kwargs={"project_pk": str(project1.pk), "pk": str(image.pk)})
+    missing_id = "00000000-0000-0000-0000-000000000000"
+    payload = {
+        "points": [
+            {
+                "id": str(point.pk),
+                "annotations": [{"benthic_attribute": missing_id, "is_confirmed": True}],
+            }
+        ]
+    }
+    response = api_client1.patch(url, payload, format="json")
+    assert response.status_code == 400
+    assert "benthic_attribute" in response.json()
+    assert not Annotation.objects.filter(point=point).exists()
+
+    payload["points"][0]["annotations"][0]["benthic_attribute"] = "not-a-uuid"
+    response = api_client1.patch(url, payload, format="json")
+    assert response.status_code == 400
+    assert "benthic_attribute" in response.json()
+
+
+def test_patch_cannot_create_machine_annotation(
+    db_setup, api_client1, project1, image, point, benthic_attribute_4
+):
+    url = reverse("image-detail", kwargs={"project_pk": str(project1.pk), "pk": str(image.pk)})
+    payload = {
+        "points": [
+            {
+                "id": str(point.pk),
+                "annotations": [
+                    {
+                        "benthic_attribute": str(benthic_attribute_4.pk),
+                        "is_confirmed": False,
+                        "is_machine_created": True,
+                    }
+                ],
+            }
+        ]
+    }
+    response = api_client1.patch(url, payload, format="json")
+    assert response.status_code == 400
+    assert "Machine generated annotations can not be created." in response.json()
+    assert not Annotation.objects.filter(point=point).exists()
+
+
+def _image_url(project, image):
+    return reverse("image-detail", kwargs={"project_pk": str(project.pk), "pk": str(image.pk)})
+
+
+@pytest.fixture
+def user_annotation(point, benthic_attribute_1):
+    return Annotation.objects.create(
+        point=point,
+        benthic_attribute=benthic_attribute_1,
+        score=100,
+        is_confirmed=False,
+        is_machine_created=False,
+    )
+
+
+@pytest.mark.parametrize("submitted_flag", [True, "false", "true"])
+def test_patch_keeps_user_annotation_regardless_of_submitted_machine_flag(
+    db_setup,
+    api_client1,
+    project1,
+    image,
+    point,
+    user_annotation,
+    benthic_attribute_4,
+    submitted_flag,
+):
+    payload = {
+        "points": [
+            {
+                "id": str(point.pk),
+                "annotations": [
+                    {
+                        "id": str(user_annotation.pk),
+                        "benthic_attribute": str(benthic_attribute_4.pk),
+                        "is_confirmed": True,
+                        "is_machine_created": submitted_flag,
+                    }
+                ],
+            }
+        ]
+    }
+    response = api_client1.patch(_image_url(project1, image), payload, format="json")
+    assert response.status_code == 200, response.content
+
+    user_annotation.refresh_from_db()
+    assert user_annotation.benthic_attribute_id == benthic_attribute_4.pk
+    assert user_annotation.is_confirmed is True
+    assert user_annotation.is_machine_created is False
+    assert Annotation.objects.filter(point=point).count() == 1
+
+
+def test_patch_rejects_repeated_user_annotation_id(
+    db_setup,
+    api_client1,
+    project1,
+    image,
+    point,
+    user_annotation,
+    benthic_attribute_1,
+    benthic_attribute_4,
+):
+    payload = {
+        "points": [
+            {
+                "id": str(point.pk),
+                "annotations": [
+                    {
+                        "id": str(user_annotation.pk),
+                        "benthic_attribute": str(benthic_attribute_4.pk),
+                        "is_confirmed": False,
+                    },
+                    {
+                        "id": str(user_annotation.pk),
+                        "benthic_attribute": str(benthic_attribute_1.pk),
+                        "is_confirmed": False,
+                    },
+                ],
+            }
+        ]
+    }
+    response = api_client1.patch(_image_url(project1, image), payload, format="json")
+    assert response.status_code == 400
+    assert "listed more than once" in str(response.json())
+
+    user_annotation.refresh_from_db()
+    assert user_annotation.benthic_attribute_id == benthic_attribute_1.pk
+
+
+@pytest.mark.parametrize(
+    "overrides,error_field",
+    [
+        ({"benthic_attribute": None}, "benthic_attribute"),
+        ({"growth_form": "00000000-0000-0000-0000-000000000000"}, "growth_form"),
+        ({"growth_form": "not-a-uuid"}, "growth_form"),
+        ({"is_confirmed": "maybe"}, "is_confirmed"),
+    ],
+)
+def test_patch_user_annotation_invalid_input(
+    db_setup, api_client1, project1, image, point, benthic_attribute_4, overrides, error_field
+):
+    annotation_data = {"benthic_attribute": str(benthic_attribute_4.pk), "is_confirmed": False}
+    annotation_data.update(overrides)
+    payload = {"points": [{"id": str(point.pk), "annotations": [annotation_data]}]}
+
+    response = api_client1.patch(_image_url(project1, image), payload, format="json")
+    assert response.status_code == 400
+    assert error_field in response.json()
+    assert not Annotation.objects.filter(point=point).exists()
+
+
+def test_patch_user_annotation_sets_audit_fields(
+    db_setup,
+    api_client1,
+    profile1,
+    project1,
+    image,
+    point,
+    classifier,
+    user_annotation,
+    benthic_attribute_4,
+    growth_form1,
+):
+    Annotation.objects.filter(pk=user_annotation.pk).update(classifier=classifier, score=5)
+    user_annotation.refresh_from_db()
+    original_updated_on = user_annotation.updated_on
+
+    payload = {
+        "points": [
+            {
+                "id": str(point.pk),
+                "annotations": [
+                    {
+                        "id": str(user_annotation.pk),
+                        "benthic_attribute": str(benthic_attribute_4.pk),
+                        "growth_form": str(growth_form1.pk),
+                        "is_confirmed": True,
+                    },
+                    {"benthic_attribute": str(benthic_attribute_4.pk), "is_confirmed": False},
+                ],
+            }
+        ]
+    }
+    response = api_client1.patch(_image_url(project1, image), payload, format="json")
+    assert response.status_code == 200, response.content
+
+    user_annotation.refresh_from_db()
+    assert user_annotation.updated_by_id == profile1.pk
+    assert user_annotation.updated_on > original_updated_on
+    assert user_annotation.classifier_id is None
+    assert user_annotation.score == 100
+    assert user_annotation.growth_form_id == growth_form1.pk
+
+    created = Annotation.objects.filter(point=point).exclude(pk=user_annotation.pk).get()
+    assert created.created_by_id == profile1.pk
+    assert created.updated_by_id == profile1.pk
+    assert created.classifier_id is None
+    assert created.score == 100
+    assert created.is_machine_created is False
 
 
 @override_settings(MAX_IMAGE_FILE_SIZE=10)
