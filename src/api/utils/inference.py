@@ -292,9 +292,6 @@ def classify_via_lambda(image, points) -> LambdaClassificationResult:
                 if served and served != CONTRACT_VERSION:
                     raise _contract_mismatch_error(served) from err
                 raise _wrap_validation_error("malformed error envelope", err) from err
-            # Warning, not error: _classify_image decides severity. A deleted image
-            # (S3 404 mid-run) is expected, and a permanent failure is logged there
-            # with the [classify.processing_error] marker.
             logger.warning(
                 f"pyspacer inference error envelope for image {image.id}: "
                 f"error_code={envelope.error_code.value} traceparent={traceparent}",
