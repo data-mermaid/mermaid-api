@@ -276,8 +276,19 @@ def is_uuid(val):
     try:
         uuid.UUID(val)
         return True
-    except (ValueError, TypeError) as _:
+    except (ValueError, TypeError, AttributeError) as _:
         return False
+
+
+def normalize_uuid(value):
+    """Canonical UUID string so equivalent spellings (e.g. uppercase) compare
+    equal; None and non-UUID values keep their form."""
+    if value is None:
+        return None
+    try:
+        return str(uuid.UUID(str(value)))
+    except (ValueError, TypeError, AttributeError):
+        return str(value)
 
 
 def delete_file(file_path):
