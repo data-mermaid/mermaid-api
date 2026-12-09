@@ -24,7 +24,11 @@ from ..utils.duplicates import (
     find_duplicate_sites,
 )
 from ..utils.related import defer_project_save, defer_project_updated_on
-from ..utils.sample_unit_methods import create_audit_record, edit_transect_method, lock_project
+from ..utils.sample_unit_methods import (
+    create_audit_record,
+    edit_transect_method,
+    lock_project,
+)
 
 
 class ProtectedResourceMixin:
