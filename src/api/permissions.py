@@ -266,6 +266,24 @@ class ProjectDataAdminPermission(permissions.BasePermission):
         return pp.is_admin
 
 
+class ProjectNotLockedWritePermission(permissions.BasePermission):
+    """Block non-safe methods when the project is not open (LOCKED); safe methods pass.
+
+    AND-combined with the project-data permission OR (see PROJECT_DATA_PERMISSION) so a
+    LOCKED project takes no survey-data writes, even from admins. It is deliberately not
+    folded into ProjectDataAdminPermission: that class is also used on its own for
+    admin-only endpoints (membership changes, project delete, GFCR) that must keep
+    working on a locked project so staff can still manage access and reporting."""
+
+    def has_permission(self, request, view):
+        if request.method in permissions.SAFE_METHODS:
+            return True
+        project = get_project(get_project_pk(request, view), request=request)
+        if project is None:
+            return True  # not-found is the inner permissions'/view's 403/404 to raise
+        return project.is_open
+
+
 class AttributeAuthenticatedUserPermission(permissions.BasePermission):
     def has_permission(self, request, view):
         user = request.user

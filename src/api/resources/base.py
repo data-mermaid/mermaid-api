@@ -43,6 +43,7 @@ from ..permissions import (
     ProjectDataAdminPermission,
     ProjectDataCollectorPermission,
     ProjectDataReadOnlyPermission,
+    ProjectNotLockedWritePermission,
     UnauthenticatedReadOnlyPermission,
     cached_lookup,
     get_request_api_key,
@@ -677,7 +678,7 @@ class BaseAttributeApiViewSet(BaseApiViewSet):
         serializer.save(status=APPROVAL_STATUSES[-1][0])
 
 
-PROJECT_DATA_PERMISSION = (
+PROJECT_DATA_PERMISSION = ProjectNotLockedWritePermission & (
     ProjectDataReadOnlyPermission | ProjectDataCollectorPermission | ProjectDataAdminPermission
 )
 
