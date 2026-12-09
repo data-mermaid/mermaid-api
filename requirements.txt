@@ -19,8 +19,8 @@ mermaid-inference-contract @ git+https://github.com/data-mermaid/mermaid-inferen
 natsort==8.4.0
 openpyxl==3.1.5
 pandas==3.0.3
-Pillow==12.3.0
-psycopg==3.3.4
+Pillow==13.0.0
+psycopg[c]==3.3.4
 pyarrow==25.0.0
 pydantic>=2.7,<3
 pyexcelerate==0.13.0

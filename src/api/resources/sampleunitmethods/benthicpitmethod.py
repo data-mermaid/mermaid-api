@@ -1,9 +1,7 @@
 from decimal import Decimal
 
-from django.db import transaction
 from django_filters import BaseInFilter, RangeFilter
-from rest_framework import serializers, status
-from rest_framework.response import Response
+from rest_framework import serializers
 
 from ...models import (
     BenthicPIT,
@@ -17,6 +15,7 @@ from ...models import (
 )
 from ...reports.fields import ReportField
 from ...reports.formatters import (
+    to_bleaching_percents,
     to_day,
     to_governance,
     to_join_list,
@@ -37,18 +36,13 @@ from ..base import (
     BaseSUViewAPISUSerializer,
     BaseViewAPIGeoSerializer,
     BaseViewAPISUGeoSerializer,
+    NumberInFilter,
 )
 from ..benthic_transect import BenthicTransectSerializer
 from ..mixins import SampleUnitMethodEditMixin
 from ..observer import ObserverSerializer
 from ..sample_event import SampleEventSerializer
-from . import (
-    BaseProjectMethodSEView,
-    BaseProjectMethodView,
-    clean_sample_event_models,
-    save_model,
-    save_one_to_many,
-)
+from . import BaseProjectMethodSEView, BaseProjectMethodView
 
 
 class BenthicPITSerializer(BaseAPISerializer):
@@ -106,95 +100,6 @@ class BenthicPITMethodView(SampleUnitMethodEditMixin, BaseProjectApiViewSet):
     serializer_class = BenthicPITMethodSerializer
     http_method_names = ["get", "put", "head", "delete"]
 
-    @transaction.atomic
-    def update(self, request, project_pk, pk=None):
-        errors = {}
-        is_valid = True
-        nested_data = dict(
-            sample_event=request.data.get("sample_event"),
-            benthic_transect=request.data.get("benthic_transect"),
-            observers=request.data.get("observers"),
-            obs_benthic_pits=request.data.get("obs_benthic_pits"),
-        )
-        benthic_pit_data = {k: v for k, v in request.data.items() if k not in nested_data}
-        benthic_pit_id = benthic_pit_data["id"]
-
-        context = dict(request=request)
-
-        # Save models in a transaction
-        sid = transaction.savepoint()
-        try:
-            benthic_pit = BenthicPIT.objects.get(id=benthic_pit_id)
-
-            # Observers
-            check, errs = save_one_to_many(
-                foreign_key=("transectmethod", benthic_pit_id),
-                database_records=benthic_pit.observers.all(),
-                data=request.data.get("observers") or [],
-                serializer_class=ObserverSerializer,
-                context=context,
-            )
-            if check is False:
-                is_valid = False
-                errors["observers"] = errs
-
-            # Observations
-            check, errs = save_one_to_many(
-                foreign_key=("benthicpit", benthic_pit_id),
-                database_records=benthic_pit.obsbenthicpit_set.all(),
-                data=request.data.get("obs_benthic_pits") or [],
-                serializer_class=ObsBenthicPITSerializer,
-                context=context,
-            )
-            if check is False:
-                is_valid = False
-                errors["obs_benthic_pits"] = errs
-
-            # Sample Event
-            check, errs = save_model(
-                data=nested_data["sample_event"],
-                serializer_class=SampleEventSerializer,
-                context=context,
-            )
-            if check is False:
-                is_valid = False
-                errors["sample_event"] = errs
-
-            # Benthic Transect
-            check, errs = save_model(
-                data=nested_data["benthic_transect"],
-                serializer_class=BenthicTransectSerializer,
-                context=context,
-            )
-            if check is False:
-                is_valid = False
-                errors["benthic_transect"] = errs
-
-            # Benthic PIT
-            check, errs = save_model(
-                data=benthic_pit_data,
-                serializer_class=BenthicPITSerializer,
-                context=context,
-            )
-            if check is False:
-                is_valid = False
-                errors["benthic_pit"] = errs
-
-            if is_valid is False:
-                transaction.savepoint_rollback(sid)
-                return Response(data=errors, status=status.HTTP_400_BAD_REQUEST)
-
-            clean_sample_event_models(nested_data["sample_event"])
-
-            transaction.savepoint_commit(sid)
-
-            benthic_pit = BenthicPIT.objects.get(id=benthic_pit_id)
-            return Response(BenthicPITMethodSerializer(benthic_pit).data, status=status.HTTP_200_OK)
-
-        except:
-            transaction.savepoint_rollback(sid)
-            raise
-
 
 class BenthicPITMethodObsSerializer(BaseSUViewAPISerializer):
     class Meta(BaseSUViewAPISerializer.Meta):
@@ -219,6 +124,9 @@ class BenthicPITMethodObsSerializer(BaseSUViewAPISerializer):
                 "benthic_category",
                 "benthic_attribute",
                 "growth_form",
+                "include_bleaching",
+                "bleaching_status",
+                "bleaching_status_name",
                 "life_histories",
                 "percent_cover_benthic_category",
             ]
@@ -268,6 +176,9 @@ class ObsBenthicPITCSVSerializer(ReportSerializer):
         ReportField("benthic_category", "Benthic category"),
         ReportField("benthic_attribute", "Benthic attribute"),
         ReportField("growth_form", "Growth form"),
+        ReportField("include_bleaching", "Include bleaching", to_yesno),
+        ReportField("bleaching_status", "Bleaching status value"),
+        ReportField("bleaching_status_name", "Bleaching status name"),
         ReportField(
             "life_histories",
             "Competitive",
@@ -318,7 +229,7 @@ class BenthicPITMethodSUSerializer(BaseSUViewAPISUSerializer):
     class Meta(BaseSUViewAPISUSerializer.Meta):
         model = BenthicPITSUModel
         exclude = BaseSUViewAPISUSerializer.Meta.exclude.copy()
-        exclude.append("location")
+        exclude.extend(["location", "bleaching_status_amounts"])
         header_order = BaseSUViewAPISUSerializer.Meta.header_order.copy()
         header_order.extend(
             [
@@ -331,6 +242,11 @@ class BenthicPITMethodSUSerializer(BaseSUViewAPISUSerializer):
                 "interval_start",
                 "percent_cover_benthic_category",
                 "percent_cover_life_histories",
+                "include_bleaching",
+                "bleaching_hard_coral_points",
+                "bleaching_soft_coral_points",
+                "percent_bleached_hard_coral",
+                "percent_bleached_soft_coral",
                 "data_policy_benthicpit",
             ]
         )
@@ -339,6 +255,8 @@ class BenthicPITMethodSUSerializer(BaseSUViewAPISUSerializer):
 class BenthicPITMethodSUGeoSerializer(BaseViewAPISUGeoSerializer):
     class Meta(BaseViewAPISUGeoSerializer.Meta):
         model = BenthicPITSUModel
+        exclude = BaseViewAPISUGeoSerializer.Meta.exclude.copy()
+        exclude.append("bleaching_status_amounts")
 
 
 class BenthicPITMethodSUCSVSerializer(ReportSerializer):
@@ -379,6 +297,15 @@ class BenthicPITMethodSUCSVSerializer(ReportSerializer):
         ReportField("interval_start", "Interval start"),
         ReportField("percent_cover_benthic_category", "Percent cover by benthic category"),
         ReportField("percent_cover_life_histories", "Percent cover by life history"),
+        ReportField("include_bleaching", "Include bleaching", to_yesno),
+        ReportField("bleaching_hard_coral_points", "Bleaching hard coral points"),
+        ReportField("bleaching_soft_coral_points", "Bleaching soft coral points"),
+        ReportField(
+            "percent_bleached_hard_coral", "Percent bleached hard coral", to_bleaching_percents
+        ),
+        ReportField(
+            "percent_bleached_soft_coral", "Percent bleached soft coral", to_bleaching_percents
+        ),
         ReportField("site_notes", "Site notes"),
         ReportField("management_notes", "Management notes"),
         ReportField("sample_unit_notes", "Sample unit notes"),
@@ -414,6 +341,13 @@ class BenthicPITMethodSESerializer(BaseSUViewAPISerializer):
                 "percent_cover_benthic_category_sd",
                 "percent_cover_life_histories_avg",
                 "percent_cover_life_histories_sd",
+                "bleaching_sample_unit_count",
+                "bleaching_hard_coral_sample_unit_count",
+                "bleaching_soft_coral_sample_unit_count",
+                "bleaching_hard_coral_points",
+                "bleaching_soft_coral_points",
+                "percent_bleached_hard_coral",
+                "percent_bleached_soft_coral",
             ]
         )
 
@@ -465,6 +399,25 @@ class BenthicPITMethodSECSVSerializer(ReportSerializer):
         ReportField(
             "percent_cover_life_histories_sd", "Percent cover by life history standard deviation"
         ),
+        ReportField("bleaching_sample_unit_count", "Bleaching sample unit count"),
+        ReportField(
+            "bleaching_hard_coral_sample_unit_count", "Bleaching hard coral sample unit count"
+        ),
+        ReportField(
+            "bleaching_soft_coral_sample_unit_count", "Bleaching soft coral sample unit count"
+        ),
+        ReportField("bleaching_hard_coral_points", "Bleaching hard coral points"),
+        ReportField("bleaching_soft_coral_points", "Bleaching soft coral points"),
+        ReportField(
+            "percent_bleached_hard_coral",
+            "Percent bleached hard coral",
+            to_bleaching_percents,
+        ),
+        ReportField(
+            "percent_bleached_soft_coral",
+            "Percent bleached soft coral",
+            to_bleaching_percents,
+        ),
         ReportField("site_notes", "Site notes"),
         ReportField("management_notes", "Management notes"),
         ReportField("project_notes", "Project notes"),
@@ -490,6 +443,7 @@ class BenthicPITMethodObsFilterSet(BaseSUObsFilterSet):
     benthic_category = BaseInFilter(method="char_lookup")
     benthic_attribute = BaseInFilter(method="char_lookup")
     growth_form = BaseInFilter(method="char_lookup")
+    bleaching_status = NumberInFilter()
     interval_size = RangeFilter()
     interval = RangeFilter()
 
@@ -504,6 +458,8 @@ class BenthicPITMethodObsFilterSet(BaseSUObsFilterSet):
             "benthic_category",
             "benthic_attribute",
             "growth_form",
+            "include_bleaching",
+            "bleaching_status",
         ]
 
 
