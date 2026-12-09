@@ -24,7 +24,7 @@ from ..utils.duplicates import (
     find_duplicate_sites,
 )
 from ..utils.related import defer_project_save, defer_project_updated_on
-from ..utils.sample_unit_methods import create_audit_record, edit_transect_method, get_project
+from ..utils.sample_unit_methods import create_audit_record, edit_transect_method, lock_project
 
 
 class ProtectedResourceMixin:
@@ -272,7 +272,7 @@ class SampleUnitMethodEditMixin:
         create_audit_record(self.request.user.profile, AuditRecord.DELETE_RECORD_EVENT_TYPE, locked)
         # Save the project once, not once per cascaded observation/observer row.
         with defer_project_updated_on():
-            defer_project_save(get_project(locked, locked.project_lookup.split("__")))
+            defer_project_save(lock_project(locked))
             locked.delete()
 
     @transaction.atomic

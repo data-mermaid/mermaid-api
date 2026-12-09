@@ -3,7 +3,7 @@ import uuid
 from django.db import transaction
 
 from ..mocks import MockRequest
-from ..models import AuditRecord
+from ..models import AuditRecord, Project
 from .related import defer_project_save, defer_project_updated_on
 
 
@@ -13,6 +13,19 @@ def get_project(obj, keys):
 
     new_obj = getattr(obj, keys[0])
     return get_project(new_obj, keys[1:])
+
+
+def lock_project(instance):
+    """
+    Lock and return the project of `instance` (call inside transaction.atomic).
+
+    Queue this instance with defer_project_save: the deferred save writes the
+    whole row, so it must hold the row lock from read to save, or it could
+    revert a project update that commits in between.
+    """
+    keys = instance.project_lookup.split("__")
+    project_id = getattr(get_project(instance, keys[:-1]), f"{keys[-1]}_id")
+    return Project.objects.select_for_update().get(pk=project_id)
 
 
 def add_protected_data(instance, k, v):
@@ -78,7 +91,7 @@ def edit_transect_method(serializer_class, collect_record_owner, request, pk, pr
     instance = serializer_class.Meta.model.objects.get(id=pk)
     # Save the project once, not once per cascaded observation/observer row.
     with defer_project_updated_on():
-        defer_project_save(get_project(instance, instance.project_lookup.split("__")))
+        defer_project_save(lock_project(instance))
         collect_record = transect_method_to_collect_record(
             serializer_class, instance, collect_record_owner, protocol
         )

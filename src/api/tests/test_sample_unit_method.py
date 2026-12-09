@@ -328,6 +328,14 @@ def _project_updates(queries):
     return [q for q in queries.captured_queries if q["sql"].startswith('UPDATE "project"')]
 
 
+def _project_locks(queries):
+    return [
+        q
+        for q in queries.captured_queries
+        if 'FROM "project"' in q["sql"] and q["sql"].endswith("FOR UPDATE")
+    ]
+
+
 @pytest.fixture
 def benthic_pit_with_many_obs(db, benthic_pit1, observer_benthic_pit1, benthic_attribute_1a):
     ObsBenthicPIT.objects.bulk_create(
@@ -353,6 +361,7 @@ def test_edit_sample_unit_method_saves_project_once(
     assert not BenthicPIT.objects.filter(pk=benthic_pit_with_many_obs.pk).exists()
     assert not ObsBenthicPIT.objects.filter(benthicpit=benthic_pit_with_many_obs).exists()
     assert len(_project_updates(queries)) == 1
+    assert len(_project_locks(queries)) == 1
     assert Project.objects.get(pk=project1.pk).updated_on > updated_on
 
 
@@ -372,4 +381,5 @@ def test_delete_sample_unit_method_saves_project_once(
     assert not BenthicPIT.objects.filter(pk=benthic_pit_with_many_obs.pk).exists()
     assert not ObsBenthicPIT.objects.filter(benthicpit=benthic_pit_with_many_obs).exists()
     assert len(_project_updates(queries)) == 1
+    assert len(_project_locks(queries)) == 1
     assert Project.objects.get(pk=project1.pk).updated_on > updated_on
