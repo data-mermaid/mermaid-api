@@ -316,11 +316,12 @@ class ImageViewSet(BaseProjectApiViewSet):
     def _delete_stale_user_annotations(self, points, point_ids, annotations_by_id):
         # Keep a submitted user annotation only if it belongs to the point it was
         # submitted under; other user annotations on the submitted points are deleted.
+        # The keep decision uses the stored row, not the submitted is_machine_created
+        # flag, so a user annotation sent with a wrong flag is not deleted. Machine
+        # rows are never deleted here because the query filters them out.
         keep_ids = []
         for point_data in points:
             for anno in point_data.get("annotations") or []:
-                if anno.get("is_machine_created"):
-                    continue
                 instance = annotations_by_id.get(str(anno.get("id")))
                 if instance is not None and str(instance.point_id) == str(point_data.get("id")):
                     keep_ids.append(instance.id)
@@ -368,7 +369,13 @@ class ImageViewSet(BaseProjectApiViewSet):
         try:
             return uuid.UUID(str(value))
         except (TypeError, ValueError, AttributeError):
-            raise ValidationError({field_name: [f"Incorrect type. Expected pk value: {value}."]})
+            raise ValidationError(
+                {
+                    field_name: [
+                        f"Incorrect type. Expected pk value, received {type(value).__name__}."
+                    ]
+                }
+            )
 
     def _load_by_ids(self, model, field_name, ids):
         if not ids:
@@ -492,6 +499,7 @@ class ImageViewSet(BaseProjectApiViewSet):
             to_confirm_ids = []
             to_unconfirm_ids = []
             pending_user_annotations = []
+            seen_user_annotation_ids = set()
 
             for point_data in points:
                 point, annotations = self._get_validated_annotations(point_data, points_by_id)
@@ -511,6 +519,15 @@ class ImageViewSet(BaseProjectApiViewSet):
                                 anno_instance.id
                             )
                         continue
+
+                    # Edits are staged and saved in bulk, so a repeated id would let an
+                    # earlier entry win over a later one. Reject it instead.
+                    if anno_instance is not None:
+                        if anno_instance.id in seen_user_annotation_ids:
+                            raise ValidationError(
+                                f"Annotation ({anno_instance.id}) is listed more than once."
+                            )
+                        seen_user_annotation_ids.add(anno_instance.id)
 
                     if anno_instance is not None and self._is_user_annotation_unchanged(
                         anno_instance, annotation_data
