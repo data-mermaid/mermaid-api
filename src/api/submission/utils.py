@@ -386,13 +386,17 @@ def validate_collect_record(
         return _save_validation_output(profile, record, serializer_class, validation_output)
 
 
-def validate_collect_records(profile, record_ids, serializer_class, validation_suppressants=None):
+def validate_collect_records(
+    profile, record_ids, serializer_class, validation_suppressants=None, project_id=None
+):
     output = {}
     for record_id in record_ids:
         check_uuid(record_id)
 
     trace_attributes = RecordTraceAttributes()
     records = CollectRecord.objects.filter(id__in=record_ids)
+    if project_id is not None:
+        records = records.filter(project_id=project_id)
     for record in records.iterator():
         output[str(record.pk)] = validate_collect_record(
             profile, record, serializer_class, validation_suppressants, trace_attributes
@@ -401,12 +405,17 @@ def validate_collect_records(profile, record_ids, serializer_class, validation_s
     return output
 
 
-def submit_collect_records(profile, record_ids, serializer_class, validation_suppressants=None):
+def submit_collect_records(
+    profile, record_ids, serializer_class, validation_suppressants=None, project_id=None
+):
     output = {}
     request = MockRequest(profile=profile)
     trace_attributes = RecordTraceAttributes()
     for record_id in record_ids:
-        collect_record = CollectRecord.objects.get_or_none(id=record_id)
+        lookup = {"id": record_id}
+        if project_id is not None:
+            lookup["project_id"] = project_id
+        collect_record = CollectRecord.objects.get_or_none(**lookup)
         if collect_record is None:
             output[record_id] = dict(status=ERROR, message=gettext_lazy("Not found"))
             continue
