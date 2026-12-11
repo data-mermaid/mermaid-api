@@ -2,7 +2,50 @@ from django.contrib.gis.db import models
 from django.utils.translation import gettext_lazy as _
 
 from sqltables import SQLTableArg, SQLTableManager
-from .base import BaseSQLModel, BaseSUSQLModel, project_where, sample_event_sql_template
+from ..protocols.bleachingqc import BLEACHINGQC_STATUS_KEYS
+from .base import (
+    BaseSQLModel,
+    BaseSUSQLModel,
+    bleaching_categories_sql,
+    bleaching_se_sql,
+    bleaching_su_columns_sql,
+    project_where,
+    sample_event_sql_template,
+)
+
+
+def _bleaching_percents_sql(obs_table):
+    sums = ",\n            ".join(
+        f"SUM({field}) AS status_{key}" for key, field in BLEACHINGQC_STATUS_KEYS
+    )
+    total = " + ".join(f"status_{key}" for key, _ in BLEACHINGQC_STATUS_KEYS)
+    percents = ", ".join(
+        f"'{key}', ROUND(100.0 * status_{key} / total, 2)" for key, _ in BLEACHINGQC_STATUS_KEYS
+    )
+    amounts = ", ".join(f"'{key}', status_{key}" for key, _ in BLEACHINGQC_STATUS_KEYS)
+    return f"""
+    bleaching_coral_counts AS (
+        SELECT pseudosu_id,
+            benthic_category AS coral_type,
+            {sums}
+        FROM {obs_table}
+        INNER JOIN pseudosu_su ON ({obs_table}.sample_unit_id = pseudosu_su.sample_unit_id)
+        WHERE benthic_category IN ({bleaching_categories_sql})
+        GROUP BY pseudosu_id, benthic_category
+    ),
+    bleaching_percents AS (
+        SELECT pseudosu_id,
+        jsonb_object_agg(coral_type, jsonb_build_object({percents})) AS percent_bleached,
+        jsonb_object_agg(coral_type, total) AS coral_totals,
+        jsonb_object_agg(coral_type, jsonb_build_object({amounts})) AS status_amounts
+        FROM (
+            SELECT *, {total} AS total
+            FROM bleaching_coral_counts
+        ) coral_counts
+        WHERE total > 0
+        GROUP BY pseudosu_id
+    )
+    """
 
 
 class BleachingQCColoniesBleachedObsSQLModel(BaseSUSQLModel):
@@ -342,7 +385,8 @@ class BleachingQCSUSQLModel(BaseSUSQLModel):
             ON lh.pseudosu_id = colony_count.pseudosu_id
             LEFT JOIN qbp ON lh.pseudosu_id = qbp.pseudosu_id
             GROUP BY lh.pseudosu_id
-        ) 
+        ),
+        {_bleaching_percents_sql('bleachingqc_colonies_bleached_obs')}
 
         SELECT NULL AS id,
         bleachingqc_su.pseudosu_id,
@@ -357,7 +401,7 @@ class BleachingQCSUSQLModel(BaseSUSQLModel):
         percent_80,
         percent_100,
         percent_dead,
-        percent_bleached,
+        bleachingqc_su.percent_bleached,
         quadrat_count,
         percent_hard_avg,
         percent_hard_sd,
@@ -365,7 +409,8 @@ class BleachingQCSUSQLModel(BaseSUSQLModel):
         percent_soft_sd,
         percent_algae_avg,
         percent_algae_sd,
-        percent_cover_life_histories
+        percent_cover_life_histories,
+        {bleaching_su_columns_sql('colonies')}
         FROM (
             SELECT pseudosu_id,
             jsonb_agg(DISTINCT pseudosu_su.sample_unit_id) AS sample_unit_ids,
@@ -416,6 +461,7 @@ class BleachingQCSUSQLModel(BaseSUSQLModel):
         INNER JOIN bleachingqc_observers
             ON (bleachingqc_su.pseudosu_id = bleachingqc_observers.pseudosu_id)
         LEFT JOIN qbp ON bleachingqc_su.pseudosu_id = qbp.pseudosu_id
+        LEFT JOIN bleaching_percents ON bleachingqc_su.pseudosu_id = bleaching_percents.pseudosu_id
     """
 
     sql_args = dict(
@@ -459,6 +505,11 @@ class BleachingQCSUSQLModel(BaseSUSQLModel):
         max_digits=4, decimal_places=1, default=0, null=True, blank=True
     )
     percent_cover_life_histories = models.JSONField(null=True, blank=True)
+    bleaching_hard_coral_colonies = models.PositiveIntegerField(null=True, blank=True)
+    bleaching_soft_coral_colonies = models.PositiveIntegerField(null=True, blank=True)
+    percent_bleached_hard_coral = models.JSONField(null=True, blank=True)
+    percent_bleached_soft_coral = models.JSONField(null=True, blank=True)
+    bleaching_status_amounts = models.JSONField(null=True, blank=True)  # internal: exact SE pooling
     data_policy_bleachingqc = models.CharField(max_length=50)
     pseudosu_id = models.UUIDField()
 
@@ -483,7 +534,8 @@ class BleachingQCSESQLModel(BaseSQLModel):
                 FROM bleachingqc_su
             ) AS su_observers
             GROUP BY sample_event_id
-        )
+        ),
+        {bleaching_se_sql('bleachingqc_su', 'colonies', include_bleaching_count=False)}
         SELECT bleachingqc_su.sample_event_id AS id,
         {_se_fields},
         data_policy_bleachingqc,
@@ -519,10 +571,17 @@ class BleachingQCSESQLModel(BaseSQLModel):
         ROUND(AVG(percent_algae_avg), 1) AS percent_algae_avg_avg,
         ROUND(STDDEV(percent_algae_avg), 1) AS percent_algae_avg_sd,
         percent_cover_life_histories_avg,
-        percent_cover_life_histories_sd
+        percent_cover_life_histories_sd,
+        se_bleaching.bleaching_hard_coral_sample_unit_count,
+        se_bleaching.bleaching_soft_coral_sample_unit_count,
+        se_bleaching.bleaching_hard_coral_colonies,
+        se_bleaching.bleaching_soft_coral_colonies,
+        se_bleaching.percent_bleached_hard_coral,
+        se_bleaching.percent_bleached_soft_coral
 
         FROM bleachingqc_su
         INNER JOIN se_observers ON (bleachingqc_su.sample_event_id = se_observers.sample_event_id)
+        LEFT JOIN se_bleaching ON (bleachingqc_su.sample_event_id = se_bleaching.sample_event_id)
         INNER JOIN (
             SELECT sample_event_id,
             jsonb_object_agg(bleachingqc_su_lh.name, ROUND(proportion_avg :: numeric, 2)) AS percent_cover_life_histories_avg,
@@ -544,7 +603,13 @@ class BleachingQCSESQLModel(BaseSQLModel):
         data_policy_bleachingqc,
         se_observers.observers,
         percent_cover_life_histories_avg,
-        percent_cover_life_histories_sd
+        percent_cover_life_histories_sd,
+        se_bleaching.bleaching_hard_coral_sample_unit_count,
+        se_bleaching.bleaching_soft_coral_sample_unit_count,
+        se_bleaching.bleaching_hard_coral_colonies,
+        se_bleaching.bleaching_soft_coral_colonies,
+        se_bleaching.percent_bleached_hard_coral,
+        se_bleaching.percent_bleached_soft_coral
     """
 
     sql_args = dict(
@@ -606,6 +671,12 @@ class BleachingQCSESQLModel(BaseSQLModel):
     )
     percent_cover_life_histories_avg = models.JSONField(null=True, blank=True)
     percent_cover_life_histories_sd = models.JSONField(null=True, blank=True)
+    bleaching_hard_coral_sample_unit_count = models.PositiveSmallIntegerField(default=0)
+    bleaching_soft_coral_sample_unit_count = models.PositiveSmallIntegerField(default=0)
+    bleaching_hard_coral_colonies = models.PositiveIntegerField(null=True, blank=True)
+    bleaching_soft_coral_colonies = models.PositiveIntegerField(null=True, blank=True)
+    percent_bleached_hard_coral = models.JSONField(null=True, blank=True)
+    percent_bleached_soft_coral = models.JSONField(null=True, blank=True)
     data_policy_bleachingqc = models.CharField(max_length=50)
 
     class Meta:

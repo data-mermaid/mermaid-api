@@ -16,6 +16,7 @@ from ...models import (
 )
 from ...reports.fields import ReportField
 from ...reports.formatters import (
+    to_bleachingqc_percents,
     to_day,
     to_governance,
     to_join_list,
@@ -313,7 +314,7 @@ class BleachingQCMethodSUSerializer(BaseSUViewAPISUSerializer):
     class Meta(BaseSUViewAPISUSerializer.Meta):
         model = BleachingQCSUModel
         exclude = BaseSUViewAPISUSerializer.Meta.exclude.copy()
-        exclude.append("location")
+        exclude.extend(["location", "bleaching_status_amounts"])
         header_order = BaseSUViewAPISUSerializer.Meta.header_order.copy()
         header_order.extend(
             [
@@ -339,6 +340,10 @@ class BleachingQCMethodSUSerializer(BaseSUViewAPISUSerializer):
                 "percent_algae_avg",
                 "percent_algae_sd",
                 "percent_cover_life_histories",
+                "bleaching_hard_coral_colonies",
+                "bleaching_soft_coral_colonies",
+                "percent_bleached_hard_coral",
+                "percent_bleached_soft_coral",
                 "data_policy_bleachingqc",
             ]
         )
@@ -347,6 +352,8 @@ class BleachingQCMethodSUSerializer(BaseSUViewAPISUSerializer):
 class BleachingQCMethodSUGeoSerializer(BaseViewAPISUGeoSerializer):
     class Meta(BaseViewAPISUGeoSerializer.Meta):
         model = BleachingQCSUModel
+        exclude = BaseViewAPISUGeoSerializer.Meta.exclude.copy()
+        exclude.append("bleaching_status_amounts")
 
 
 class BleachingQCMethodSUCSVSerializer(ReportSerializer):
@@ -399,6 +406,14 @@ class BleachingQCMethodSUCSVSerializer(ReportSerializer):
         ReportField("percent_algae_avg", "Average Macroalgae (% cover)"),
         ReportField("percent_algae_sd", "Macroalgae (% cover) standard deviation"),
         ReportField("percent_cover_life_histories", "Percent cover by life history"),
+        ReportField("bleaching_hard_coral_colonies", "Bleaching hard coral colonies"),
+        ReportField("bleaching_soft_coral_colonies", "Bleaching soft coral colonies"),
+        ReportField(
+            "percent_bleached_hard_coral", "Percent bleached hard coral", to_bleachingqc_percents
+        ),
+        ReportField(
+            "percent_bleached_soft_coral", "Percent bleached soft coral", to_bleachingqc_percents
+        ),
         ReportField("site_notes", "Site notes"),
         ReportField("management_notes", "Management notes"),
         ReportField("sample_unit_notes", "Sample unit notes"),
@@ -459,6 +474,12 @@ class BleachingQCMethodSESerializer(BaseSUViewAPISerializer):
                 "percent_algae_avg_sd",
                 "percent_cover_life_histories_avg",
                 "percent_cover_life_histories_sd",
+                "bleaching_hard_coral_sample_unit_count",
+                "bleaching_soft_coral_sample_unit_count",
+                "bleaching_hard_coral_colonies",
+                "bleaching_soft_coral_colonies",
+                "percent_bleached_hard_coral",
+                "percent_bleached_soft_coral",
                 "data_policy_bleachingqc",
             ]
         )
@@ -530,6 +551,20 @@ class BleachingQCMethodSECSVSerializer(ReportSerializer):
         ReportField("percent_cover_life_histories_avg", "Percent cover by life history average"),
         ReportField(
             "percent_cover_life_histories_sd", "Percent cover by life history standard deviation"
+        ),
+        ReportField(
+            "bleaching_hard_coral_sample_unit_count", "Bleaching hard coral sample unit count"
+        ),
+        ReportField(
+            "bleaching_soft_coral_sample_unit_count", "Bleaching soft coral sample unit count"
+        ),
+        ReportField("bleaching_hard_coral_colonies", "Bleaching hard coral colonies"),
+        ReportField("bleaching_soft_coral_colonies", "Bleaching soft coral colonies"),
+        ReportField(
+            "percent_bleached_hard_coral", "Percent bleached hard coral", to_bleachingqc_percents
+        ),
+        ReportField(
+            "percent_bleached_soft_coral", "Percent bleached soft coral", to_bleachingqc_percents
         ),
         ReportField("site_notes", "Site notes"),
         ReportField("management_notes", "Management notes"),

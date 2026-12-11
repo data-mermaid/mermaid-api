@@ -28,7 +28,8 @@ bleaching_categories_sql = ", ".join(f"'{name}'" for name in BLEACHING_CATEGORIE
 def bleaching_su_columns_sql(amount):
     """
     SU columns pulled from the `bleaching_percents` CTE built by bleaching_su_sql. `amount` is the
-    unit suffix of the coral totals: "points" (PIT) or "length" (LIT, cm).
+    unit suffix of the coral totals: "points" (PIT), "length" (LIT, cm) or "colonies"
+    (Bleaching QC).
     """
     return f"""
     (bleaching_percents.coral_totals->>'{BLEACHING_CATEGORY_HARD_CORAL}')::integer AS bleaching_hard_coral_{amount},
@@ -120,11 +121,13 @@ def bleaching_su_join_sql(su_alias, su_key=("pseudosu_id",)):
     )
 
 
-def bleaching_se_sql(su_table, amount, cte_name="se_bleaching"):
+def bleaching_se_sql(su_table, amount, cte_name="se_bleaching", include_bleaching_count=True):
     """
     SE-level bleaching CTEs ending in `cte_name`, aggregated from the bleaching columns of `su_table`
-    (see bleaching_su_columns_sql; `amount` is "points" or "length"). Output columns per sample_event_id:
-    - bleaching_sample_unit_count: SUs with include_bleaching
+    (see bleaching_su_columns_sql; `amount` is "points", "length" or "colonies"). Output columns
+    per sample_event_id:
+    - bleaching_sample_unit_count: SUs with include_bleaching; omitted when `include_bleaching_count`
+      is False, for SU tables without an include_bleaching column
     - bleaching_{hard,soft}_coral_sample_unit_count: SUs that contributed coral of that type
     - bleaching_{hard,soft}_coral_{amount}: summed coral amount with a status
     - percent_bleached_{hard,soft}_coral: pooled share of each status, i.e. the summed coral amount
@@ -142,10 +145,15 @@ def bleaching_se_sql(su_table, amount, cte_name="se_bleaching"):
         AS percent_bleached_{key}_coral"""
         for key, category in coral_types
     )
-    su_aggs = ",\n            ".join(
+    su_aggs = [
         f"COUNT(bleaching_{key}_coral_{amount}) AS bleaching_{key}_coral_sample_unit_count"
         for key, _ in coral_types
-    )
+    ]
+    if include_bleaching_count:
+        su_aggs.insert(
+            0, "COUNT(*) FILTER (WHERE include_bleaching) AS bleaching_sample_unit_count"
+        )
+    su_aggs = ",\n            ".join(su_aggs)
     return f"""
     {cte_name}_su AS (
         SELECT sample_event_id,
@@ -180,7 +188,6 @@ def bleaching_se_sql(su_table, amount, cte_name="se_bleaching"):
         percent_bleached_soft_coral
         FROM (
             SELECT sample_event_id,
-            COUNT(*) FILTER (WHERE include_bleaching) AS bleaching_sample_unit_count,
             {su_aggs}
             FROM {su_table}
             GROUP BY sample_event_id
