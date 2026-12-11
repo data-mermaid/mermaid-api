@@ -613,6 +613,11 @@ class BleachingQCSUModel(BaseSUModel):
         max_digits=4, decimal_places=1, default=0, null=True, blank=True
     )
     percent_cover_life_histories = models.JSONField(null=True, blank=True)
+    bleaching_hard_coral_colonies = models.PositiveIntegerField(null=True, blank=True)
+    bleaching_soft_coral_colonies = models.PositiveIntegerField(null=True, blank=True)
+    percent_bleached_hard_coral = models.JSONField(null=True, blank=True)
+    percent_bleached_soft_coral = models.JSONField(null=True, blank=True)
+    bleaching_status_amounts = models.JSONField(null=True, blank=True)  # internal: exact SE pooling
     data_policy_bleachingqc = models.CharField(max_length=50)
     pseudosu_id = models.UUIDField()
 
@@ -674,6 +679,12 @@ class BleachingQCSEModel(BaseSummaryModel):
     )
     percent_cover_life_histories_avg = models.JSONField(null=True, blank=True)
     percent_cover_life_histories_sd = models.JSONField(null=True, blank=True)
+    bleaching_hard_coral_sample_unit_count = models.PositiveSmallIntegerField(default=0)
+    bleaching_soft_coral_sample_unit_count = models.PositiveSmallIntegerField(default=0)
+    bleaching_hard_coral_colonies = models.PositiveIntegerField(null=True, blank=True)
+    bleaching_soft_coral_colonies = models.PositiveIntegerField(null=True, blank=True)
+    percent_bleached_hard_coral = models.JSONField(null=True, blank=True)
+    percent_bleached_soft_coral = models.JSONField(null=True, blank=True)
     data_policy_bleachingqc = models.CharField(max_length=50)
 
     class Meta:
