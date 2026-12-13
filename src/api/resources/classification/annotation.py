@@ -23,7 +23,7 @@ class SaveAnnotationSerializer(BaseAPISerializer):
     class Meta:
         model = Annotation
         fields = "__all__"
-        read_only_field = ["is_machine_created"]
+        read_only_fields = ["is_machine_created"]
 
     def create(self, validated_data):
         if not validated_data.get("is_machine_created"):
