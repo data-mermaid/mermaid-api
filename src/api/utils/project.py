@@ -436,7 +436,6 @@ def _create_submitted_sample_unit_method_summary(model_cls, project):
         f"{sample_unit_name}__updated_by",
     ).prefetch_related(
         "observers__profile",
-        # full_name COUNTs authusers for nameless profiles; prefetching makes that a cache read
         "observers__profile__authusers",
         f"{sample_unit_name}__updated_by__authusers",
     )
@@ -534,7 +533,6 @@ def create_collecting_summary(project):
     DEFAULT_MR_ID = "__null__"
     DEFAULT_OBSERVER_NAME = "unnamed observer"
     summary = {}
-    # full_name COUNTs authusers for nameless profiles; prefetching makes that a cache read
     collect_records = (
         CollectRecord.objects.select_related("profile")
         .prefetch_related("profile__authusers")
