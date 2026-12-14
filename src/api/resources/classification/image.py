@@ -1,5 +1,3 @@
-import uuid
-
 from django.conf import settings
 from django.db import transaction
 from django.db.models import Q
@@ -331,9 +329,7 @@ class ImageViewSet(BaseProjectApiViewSet):
         ).delete()
 
     def _machine_annotation_confirmed_change(self, instance, annotation_data):
-        is_confirmed = serializers.BooleanField().run_validation(
-            annotation_data.get("is_confirmed") or False
-        )
+        is_confirmed = self._validate_boolean("is_confirmed", annotation_data.get("is_confirmed"))
         return is_confirmed if instance.is_confirmed != is_confirmed else None
 
     def _save_machine_annotation_confirmations(self, to_confirm_ids, to_unconfirm_ids):
@@ -348,9 +344,7 @@ class ImageViewSet(BaseProjectApiViewSet):
             )
 
     def _is_user_annotation_unchanged(self, instance, annotation_data):
-        is_confirmed = serializers.BooleanField().run_validation(
-            annotation_data.get("is_confirmed") or False
-        )
+        is_confirmed = self._validate_boolean("is_confirmed", annotation_data.get("is_confirmed"))
         growth_form = annotation_data.get("growth_form")
         return (
             str(instance.benthic_attribute_id) == str(annotation_data.get("benthic_attribute"))
@@ -359,23 +353,14 @@ class ImageViewSet(BaseProjectApiViewSet):
             and instance.is_confirmed == is_confirmed
         )
 
-    def _validate_boolean(self, field_name, value):
+    def _run_field(self, field, field_name, value):
         try:
-            return serializers.BooleanField().run_validation(value or False)
+            return field.run_validation(value)
         except ValidationError as err:
             raise ValidationError({field_name: err.detail})
 
-    def _parse_pk(self, field_name, value):
-        try:
-            return uuid.UUID(str(value))
-        except (TypeError, ValueError, AttributeError):
-            raise ValidationError(
-                {
-                    field_name: [
-                        f"Incorrect type. Expected pk value, received {type(value).__name__}."
-                    ]
-                }
-            )
+    def _validate_boolean(self, field_name, value):
+        return self._run_field(serializers.BooleanField(), field_name, value or False)
 
     def _load_by_ids(self, model, field_name, ids):
         if not ids:
@@ -401,13 +386,17 @@ class ImageViewSet(BaseProjectApiViewSet):
             benthic_attribute = annotation_data.get("benthic_attribute")
             if benthic_attribute in (None, ""):
                 raise ValidationError({"benthic_attribute": ["This field is required."]})
-            benthic_attribute_id = self._parse_pk("benthic_attribute", benthic_attribute)
+            benthic_attribute_id = self._run_field(
+                serializers.UUIDField(), "benthic_attribute", benthic_attribute
+            )
             benthic_attribute_ids.add(benthic_attribute_id)
 
             growth_form = annotation_data.get("growth_form")
             growth_form_id = None
             if growth_form not in (None, ""):
-                growth_form_id = self._parse_pk("growth_form", growth_form)
+                growth_form_id = self._run_field(
+                    serializers.UUIDField(), "growth_form", growth_form
+                )
                 growth_form_ids.add(growth_form_id)
 
             is_confirmed = self._validate_boolean(

@@ -447,6 +447,8 @@ def test_patch_rejects_repeated_user_annotation_id(
         ({"benthic_attribute": None}, "benthic_attribute"),
         ({"growth_form": "00000000-0000-0000-0000-000000000000"}, "growth_form"),
         ({"growth_form": "not-a-uuid"}, "growth_form"),
+        ({"benthic_attribute": ["x"]}, "benthic_attribute"),
+        ({"benthic_attribute": "nope"}, "benthic_attribute"),
         ({"is_confirmed": "maybe"}, "is_confirmed"),
     ],
 )
