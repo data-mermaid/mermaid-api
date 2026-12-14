@@ -46,8 +46,7 @@ class CollectRecordCSVListSerializer(ListSerializer):
         column_map = column_map or {}
         get_schemafield = self.child.get_schemafield
         return {
-            (column_map[k] if k in column_map else get_schemafield(k)[0]): v
-            for k, v in row.items()
+            (column_map[k] if k in column_map else get_schemafield(k)[0]): v for k, v in row.items()
         }
 
     def assign_choices(self, row, choices_sets):
