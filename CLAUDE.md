@@ -216,6 +216,10 @@ Permission classes are in `src/api/permissions.py`. Key ones: `ProjectDataReadOn
 
 GFCR is a separate feature from the survey protocols. Models are in `src/api/models/gfcr.py` (`GFCRIndicatorSet` and related), endpoints in `src/api/resources/gfcr.py`. GFCR data is associated with projects and has its own indicator set structure (report vs. target types, annual indicators).
 
+### Validating UUIDs
+
+To validate a UUID in a serializer or view, use DRF's `serializers.UUIDField` or `PrimaryKeyRelatedField`. Elsewhere, use `api.utils.to_uuid` (returns `UUID | None`) or `api.exceptions.check_uuid` (raises `ParseError`). Do not add new UUID-parsing helpers.
+
 ### Adding a New Protocol
 
 See `readme/new_protocol_readme.md` for a comprehensive checklist covering:
