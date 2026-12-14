@@ -1,7 +1,6 @@
-import uuid
-
 from django.db import connection
 
+from ....utils import to_uuid
 from .base import BaseValidator
 
 ATTRIBUTE_CATEGORIES_CACHE = "benthic_attribute_categories"
@@ -9,12 +8,8 @@ ATTRIBUTE_CATEGORIES_CACHE = "benthic_attribute_categories"
 
 def normalize_attribute_id(value):
     """Canonical (lowercase) string form of a benthic attribute id, or None if it isn't a UUID."""
-    if isinstance(value, uuid.UUID):
-        return str(value)
-    try:
-        return str(uuid.UUID(str(value)))
-    except (ValueError, TypeError, AttributeError):
-        return None
+    u = to_uuid(value)
+    return str(u) if u else None
 
 
 class BenthicAttributeCategoryMixin:

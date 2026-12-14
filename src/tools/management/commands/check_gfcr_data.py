@@ -1,5 +1,4 @@
 import argparse
-import uuid
 from collections import defaultdict
 from datetime import date, datetime
 
@@ -8,6 +7,7 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import connection, connections
 
 from api.models import GFCRFinanceSolution, GFCRIndicatorSet, Project
+from api.utils import to_uuid
 
 _REMOVED_SECTOR_VALUES = frozenset(
     {
@@ -53,10 +53,10 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser):
         def _uuid(value):
-            try:
-                return uuid.UUID(value)
-            except ValueError:
+            u = to_uuid(value)
+            if u is None:
                 raise argparse.ArgumentTypeError(f"Invalid UUID: {value!r}")
+            return u
 
         parser.add_argument(
             "--project-id", type=_uuid, help="Scope output to a single project UUID"

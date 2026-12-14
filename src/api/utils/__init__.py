@@ -272,12 +272,23 @@ def combine_into(d, combined):
             combined[k] = v
 
 
-def is_uuid(val):
+def to_uuid(value):
+    """Return value as a uuid.UUID, or None if it isn't a valid UUID.
+
+    Only strings and UUID instances are accepted; anything else (int, dict, list, None) gives None.
+    """
+    if isinstance(value, uuid.UUID):
+        return value
+    if not isinstance(value, str):
+        return None
     try:
-        uuid.UUID(val)
-        return True
-    except (ValueError, TypeError) as _:
-        return False
+        return uuid.UUID(value)
+    except ValueError:
+        return None
+
+
+def is_uuid(val):
+    return to_uuid(val) is not None
 
 
 def delete_file(file_path):

@@ -1,6 +1,3 @@
-from rest_framework.exceptions import ParseError
-
-from ...exceptions import check_uuid
 from ...models import (
     BeltFish,
     BeltInvert,
@@ -10,6 +7,7 @@ from ...models import (
     BleachingQuadratCollection,
     HabitatComplexity,
 )
+from ...utils import to_uuid
 
 # Shared protocol mappings used across validators
 PROTOCOL_MODEL_MAP = {
@@ -34,8 +32,4 @@ PROTOCOL_SAMPLE_EVENT_PATH = {
 
 
 def valid_id(uuid):
-    try:
-        uuid = check_uuid(uuid)
-    except ParseError:
-        return None
-    return uuid
+    return uuid if to_uuid(uuid) else None
