@@ -679,7 +679,7 @@ class SummarySampleEventSQLModel(SummarySampleEventBaseModel):
             percent_cover_life_histories_avg,
             percent_cover_life_histories_sd
             FROM bleachingqc_su
-            INNER JOIN (
+            LEFT JOIN (
                 SELECT sample_event_id,
                 jsonb_object_agg(bleachingqc_su_lh.name, ROUND(proportion_avg :: numeric, 2)) AS percent_cover_life_histories_avg,
                 jsonb_object_agg(bleachingqc_su_lh.name, ROUND(proportion_sd :: numeric, 2)) AS percent_cover_life_histories_sd

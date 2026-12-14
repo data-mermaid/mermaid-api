@@ -420,35 +420,35 @@ class BleachingQCSUSQLModel(BaseSUSQLModel):
             SUM(count_normal + count_pale + count_20 + count_50 + count_80 + count_100 + count_dead) AS count_total,
 			ROUND(
 				100 * (SUM(count_normal)::decimal /
-				COALESCE(NULLIF(SUM(count_normal + count_pale + count_20 + count_50 + count_80 + count_100 + count_dead), 0), 1)
+				NULLIF(SUM(count_normal + count_pale + count_20 + count_50 + count_80 + count_100 + count_dead), 0)
 				), 1) AS percent_normal,
 			ROUND(
 				100 * (SUM(count_pale)::decimal /
-				COALESCE(NULLIF(SUM(count_normal + count_pale + count_20 + count_50 + count_80 + count_100 + count_dead), 0), 1)
+				NULLIF(SUM(count_normal + count_pale + count_20 + count_50 + count_80 + count_100 + count_dead), 0)
 				), 1) AS percent_pale,
 			ROUND(
 				100 * (SUM(count_20)::decimal /
-				COALESCE(NULLIF(SUM(count_normal + count_pale + count_20 + count_50 + count_80 + count_100 + count_dead), 0), 1)
+				NULLIF(SUM(count_normal + count_pale + count_20 + count_50 + count_80 + count_100 + count_dead), 0)
 				), 1) AS percent_20,
 			ROUND(
 				100 * (SUM(count_50)::decimal /
-				COALESCE(NULLIF(SUM(count_normal + count_pale + count_20 + count_50 + count_80 + count_100 + count_dead), 0), 1)
+				NULLIF(SUM(count_normal + count_pale + count_20 + count_50 + count_80 + count_100 + count_dead), 0)
 				), 1) AS percent_50,
 			ROUND(
 				100 * (SUM(count_80)::decimal /
-				COALESCE(NULLIF(SUM(count_normal + count_pale + count_20 + count_50 + count_80 + count_100 + count_dead), 0), 1)
+				NULLIF(SUM(count_normal + count_pale + count_20 + count_50 + count_80 + count_100 + count_dead), 0)
 				), 1) AS percent_80,
 			ROUND(
 				100 * (SUM(count_100)::decimal /
-				COALESCE(NULLIF(SUM(count_normal + count_pale + count_20 + count_50 + count_80 + count_100 + count_dead), 0), 1)
+				NULLIF(SUM(count_normal + count_pale + count_20 + count_50 + count_80 + count_100 + count_dead), 0)
 				), 1) AS percent_100,
 			ROUND(
 				100 * (SUM(count_dead)::decimal /
-				COALESCE(NULLIF(SUM(count_normal + count_pale + count_20 + count_50 + count_80 + count_100 + count_dead), 0), 1)
+				NULLIF(SUM(count_normal + count_pale + count_20 + count_50 + count_80 + count_100 + count_dead), 0)
 				), 1) AS percent_dead,
             ROUND(
                 100 * (SUM(count_20 + count_50 + count_80 + count_100 + count_dead)::decimal /
-				COALESCE(NULLIF(SUM(count_normal + count_pale + count_20 + count_50 + count_80 + count_100 + count_dead), 0), 1)
+				NULLIF(SUM(count_normal + count_pale + count_20 + count_50 + count_80 + count_100 + count_dead), 0)
 				), 1) AS percent_bleached
             
             FROM bleachingqc_colonies_bleached_obs
@@ -456,7 +456,7 @@ class BleachingQCSUSQLModel(BaseSUSQLModel):
             GROUP BY pseudosu_id,
             {_su_fields_qualified}
         ) bleachingqc_su
-        INNER JOIN life_histories_agg
+        LEFT JOIN life_histories_agg
         ON (bleachingqc_su.pseudosu_id = life_histories_agg.pseudosu_id)
         INNER JOIN bleachingqc_observers
             ON (bleachingqc_su.pseudosu_id = bleachingqc_observers.pseudosu_id)
@@ -483,14 +483,30 @@ class BleachingQCSUSQLModel(BaseSUSQLModel):
     quadrat_size = models.DecimalField(decimal_places=2, max_digits=6)
     count_genera = models.PositiveSmallIntegerField(default=0)
     count_total = models.PositiveSmallIntegerField(default=0)
-    percent_normal = models.DecimalField(max_digits=4, decimal_places=1, default=0)
-    percent_pale = models.DecimalField(max_digits=4, decimal_places=1, default=0)
-    percent_20 = models.DecimalField(max_digits=4, decimal_places=1, default=0)
-    percent_50 = models.DecimalField(max_digits=4, decimal_places=1, default=0)
-    percent_80 = models.DecimalField(max_digits=4, decimal_places=1, default=0)
-    percent_100 = models.DecimalField(max_digits=4, decimal_places=1, default=0)
-    percent_dead = models.DecimalField(max_digits=4, decimal_places=1, default=0)
-    percent_bleached = models.DecimalField(max_digits=4, decimal_places=1, default=0)
+    percent_normal = models.DecimalField(
+        max_digits=4, decimal_places=1, default=0, null=True, blank=True
+    )
+    percent_pale = models.DecimalField(
+        max_digits=4, decimal_places=1, default=0, null=True, blank=True
+    )
+    percent_20 = models.DecimalField(
+        max_digits=4, decimal_places=1, default=0, null=True, blank=True
+    )
+    percent_50 = models.DecimalField(
+        max_digits=4, decimal_places=1, default=0, null=True, blank=True
+    )
+    percent_80 = models.DecimalField(
+        max_digits=4, decimal_places=1, default=0, null=True, blank=True
+    )
+    percent_100 = models.DecimalField(
+        max_digits=4, decimal_places=1, default=0, null=True, blank=True
+    )
+    percent_dead = models.DecimalField(
+        max_digits=4, decimal_places=1, default=0, null=True, blank=True
+    )
+    percent_bleached = models.DecimalField(
+        max_digits=4, decimal_places=1, default=0, null=True, blank=True
+    )
     quadrat_count = models.PositiveSmallIntegerField(default=0)
     percent_hard_avg = models.DecimalField(max_digits=4, decimal_places=1, default=0)
     percent_hard_sd = models.DecimalField(
@@ -582,7 +598,7 @@ class BleachingQCSESQLModel(BaseSQLModel):
         FROM bleachingqc_su
         INNER JOIN se_observers ON (bleachingqc_su.sample_event_id = se_observers.sample_event_id)
         LEFT JOIN se_bleaching ON (bleachingqc_su.sample_event_id = se_bleaching.sample_event_id)
-        INNER JOIN (
+        LEFT JOIN (
             SELECT sample_event_id,
             jsonb_object_agg(bleachingqc_su_lh.name, ROUND(proportion_avg :: numeric, 2)) AS percent_cover_life_histories_avg,
             jsonb_object_agg(bleachingqc_su_lh.name, ROUND(proportion_sd :: numeric, 2)) AS percent_cover_life_histories_sd
@@ -638,21 +654,33 @@ class BleachingQCSESQLModel(BaseSQLModel):
     count_total_sd = models.DecimalField(max_digits=5, decimal_places=1, blank=True, null=True)
     count_genera_avg = models.DecimalField(max_digits=4, decimal_places=1)
     count_genera_sd = models.DecimalField(max_digits=4, decimal_places=1, blank=True, null=True)
-    percent_normal_avg = models.DecimalField(max_digits=4, decimal_places=1)
+    percent_normal_avg = models.DecimalField(max_digits=4, decimal_places=1, null=True, blank=True)
     percent_normal_sd = models.DecimalField(max_digits=4, decimal_places=1, blank=True, null=True)
-    percent_pale_avg = models.DecimalField(max_digits=4, decimal_places=1)
+    percent_pale_avg = models.DecimalField(max_digits=4, decimal_places=1, null=True, blank=True)
     percent_pale_sd = models.DecimalField(max_digits=4, decimal_places=1, blank=True, null=True)
-    percent_20_avg = models.DecimalField(max_digits=4, decimal_places=1, default=0)
+    percent_20_avg = models.DecimalField(
+        max_digits=4, decimal_places=1, default=0, null=True, blank=True
+    )
     percent_20_sd = models.DecimalField(max_digits=4, decimal_places=1, blank=True, null=True)
-    percent_50_avg = models.DecimalField(max_digits=4, decimal_places=1, default=0)
+    percent_50_avg = models.DecimalField(
+        max_digits=4, decimal_places=1, default=0, null=True, blank=True
+    )
     percent_50_sd = models.DecimalField(max_digits=4, decimal_places=1, blank=True, null=True)
-    percent_80_avg = models.DecimalField(max_digits=4, decimal_places=1, default=0)
+    percent_80_avg = models.DecimalField(
+        max_digits=4, decimal_places=1, default=0, null=True, blank=True
+    )
     percent_80_sd = models.DecimalField(max_digits=4, decimal_places=1, blank=True, null=True)
-    percent_100_avg = models.DecimalField(max_digits=4, decimal_places=1, default=0)
+    percent_100_avg = models.DecimalField(
+        max_digits=4, decimal_places=1, default=0, null=True, blank=True
+    )
     percent_100_sd = models.DecimalField(max_digits=4, decimal_places=1, blank=True, null=True)
-    percent_dead_avg = models.DecimalField(max_digits=4, decimal_places=1, default=0)
+    percent_dead_avg = models.DecimalField(
+        max_digits=4, decimal_places=1, default=0, null=True, blank=True
+    )
     percent_dead_sd = models.DecimalField(max_digits=4, decimal_places=1, blank=True, null=True)
-    percent_bleached_avg = models.DecimalField(max_digits=4, decimal_places=1, default=0)
+    percent_bleached_avg = models.DecimalField(
+        max_digits=4, decimal_places=1, default=0, null=True, blank=True
+    )
     percent_bleached_sd = models.DecimalField(max_digits=4, decimal_places=1, blank=True, null=True)
     quadrat_count_avg = models.DecimalField(max_digits=4, decimal_places=1, null=True, blank=True)
     percent_hard_avg_avg = models.DecimalField(

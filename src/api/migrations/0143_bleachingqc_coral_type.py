@@ -64,4 +64,110 @@ class Migration(migrations.Migration):
             name="percent_bleached_soft_coral",
             field=models.JSONField(blank=True, null=True),
         ),
+        migrations.AlterField(
+            model_name="bleachingqcsemodel",
+            name="percent_100_avg",
+            field=models.DecimalField(
+                blank=True, decimal_places=1, default=0, max_digits=4, null=True
+            ),
+        ),
+        migrations.AlterField(
+            model_name="bleachingqcsemodel",
+            name="percent_20_avg",
+            field=models.DecimalField(
+                blank=True, decimal_places=1, default=0, max_digits=4, null=True
+            ),
+        ),
+        migrations.AlterField(
+            model_name="bleachingqcsemodel",
+            name="percent_50_avg",
+            field=models.DecimalField(
+                blank=True, decimal_places=1, default=0, max_digits=4, null=True
+            ),
+        ),
+        migrations.AlterField(
+            model_name="bleachingqcsemodel",
+            name="percent_80_avg",
+            field=models.DecimalField(
+                blank=True, decimal_places=1, default=0, max_digits=4, null=True
+            ),
+        ),
+        migrations.AlterField(
+            model_name="bleachingqcsemodel",
+            name="percent_bleached_avg",
+            field=models.DecimalField(blank=True, decimal_places=1, max_digits=4, null=True),
+        ),
+        migrations.AlterField(
+            model_name="bleachingqcsemodel",
+            name="percent_dead_avg",
+            field=models.DecimalField(
+                blank=True, decimal_places=1, default=0, max_digits=4, null=True
+            ),
+        ),
+        migrations.AlterField(
+            model_name="bleachingqcsemodel",
+            name="percent_normal_avg",
+            field=models.DecimalField(blank=True, decimal_places=1, max_digits=4, null=True),
+        ),
+        migrations.AlterField(
+            model_name="bleachingqcsemodel",
+            name="percent_pale_avg",
+            field=models.DecimalField(blank=True, decimal_places=1, max_digits=4, null=True),
+        ),
+        migrations.AlterField(
+            model_name="bleachingqcsumodel",
+            name="percent_100",
+            field=models.DecimalField(
+                blank=True, decimal_places=1, default=0, max_digits=4, null=True
+            ),
+        ),
+        migrations.AlterField(
+            model_name="bleachingqcsumodel",
+            name="percent_20",
+            field=models.DecimalField(
+                blank=True, decimal_places=1, default=0, max_digits=4, null=True
+            ),
+        ),
+        migrations.AlterField(
+            model_name="bleachingqcsumodel",
+            name="percent_50",
+            field=models.DecimalField(
+                blank=True, decimal_places=1, default=0, max_digits=4, null=True
+            ),
+        ),
+        migrations.AlterField(
+            model_name="bleachingqcsumodel",
+            name="percent_80",
+            field=models.DecimalField(
+                blank=True, decimal_places=1, default=0, max_digits=4, null=True
+            ),
+        ),
+        migrations.AlterField(
+            model_name="bleachingqcsumodel",
+            name="percent_bleached",
+            field=models.DecimalField(
+                blank=True, decimal_places=1, default=0, max_digits=4, null=True
+            ),
+        ),
+        migrations.AlterField(
+            model_name="bleachingqcsumodel",
+            name="percent_dead",
+            field=models.DecimalField(
+                blank=True, decimal_places=1, default=0, max_digits=4, null=True
+            ),
+        ),
+        migrations.AlterField(
+            model_name="bleachingqcsumodel",
+            name="percent_normal",
+            field=models.DecimalField(
+                blank=True, decimal_places=1, default=0, max_digits=4, null=True
+            ),
+        ),
+        migrations.AlterField(
+            model_name="bleachingqcsumodel",
+            name="percent_pale",
+            field=models.DecimalField(
+                blank=True, decimal_places=1, default=0, max_digits=4, null=True
+            ),
+        ),
     ]
