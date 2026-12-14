@@ -374,10 +374,9 @@ def test_submitted_summary_query_count_independent_of_row_count(
         assert sorted(record["observers"]) == sorted([profile1.full_name, "nameless"])
 
 
-def _nameless_profile():
-    # A nameless profile's full_name falls back to an authusers COUNT.
-    nameless = Profile.objects.create(email="nameless@mermaidcollect.org")
-    AuthUser.objects.create(profile=nameless, user_id="test|nameless@mermaidcollect.org")
+def _nameless_profile(label="nameless"):
+    nameless = Profile.objects.create(email=f"{label}@mermaidcollect.org")
+    AuthUser.objects.create(profile=nameless, user_id=f"test|{label}@mermaidcollect.org")
     return nameless
 
 
@@ -410,13 +409,13 @@ def test_submitted_summary_query_count_independent_of_row_count_across_protocols
         email="record-editor@mermaidcollect.org", first_name="Record", last_name="Editor"
     )
     nameless = _nameless_profile()
-    observers = [profile1, nameless]
 
     def add_rows(start, count):
-        _add_summary_belt_fishes(
-            start, count, fishbelt_transect1, observers, nameless, record_editor
-        )
-        _add_summary_benthic_pits(start, count, benthic_transect1, observers, nameless)
+        for i in range(start, start + count):
+            observers = [profile1, nameless, _nameless_profile(f"observer{i}")]
+            editor = _nameless_profile(f"editor{i}")
+            _add_summary_belt_fishes(i, 1, fishbelt_transect1, observers, editor, record_editor)
+            _add_summary_benthic_pits(i, 1, benthic_transect1, observers, editor)
 
     add_rows(0, 2)
     _, summary_1x, queries_1x = _submitted_summary(project1)
@@ -429,9 +428,12 @@ def test_submitted_summary_query_count_independent_of_row_count_across_protocols
     for protocol in ("benthicpit", "fishbelt"):
         assert len(methods_1x[protocol]) == 2
         assert len(methods_3x[protocol]) == 6
-        for record in methods_3x[protocol]:
-            assert record["updated_by"] == "nameless"
-            assert sorted(record["observers"]) == sorted([profile1.full_name, "nameless"])
+        records = sorted(methods_3x[protocol], key=lambda r: r["updated_by"])
+        for i, record in enumerate(records):
+            assert record["updated_by"] == f"editor{i}"
+            assert sorted(record["observers"]) == sorted(
+                [profile1.full_name, "nameless", f"observer{i}"]
+            )
     assert queries_3x == queries_1x
 
 
@@ -439,7 +441,6 @@ COLLECTING_SUMMARY_PROTOCOLS = ["fishbelt", "benthicpit", "bleachingqc"]
 
 
 def _add_collecting_rows(start, count, project, site, management, profiles):
-    # One new site per row, with a collect record per protocol and profile.
     for i in range(start, start + count):
         new_site = Site.objects.create(
             project=project,
@@ -475,11 +476,15 @@ def test_collecting_summary_query_count_independent_of_row_count(
     db_setup, project1, site1, management1, profile1
 ):
     nameless = _nameless_profile()
-    profiles = [profile1, nameless]
 
-    _add_collecting_rows(0, 2, project1, site1, management1, profiles)
+    def add_rows(start, count):
+        for i in range(start, start + count):
+            profiles = [profile1, nameless, _nameless_profile(f"collector{i}")]
+            _add_collecting_rows(i, 1, project1, site1, management1, profiles)
+
+    add_rows(0, 2)
     _, summary_1x, queries_1x = _collecting_summary(project1)
-    _add_collecting_rows(2, 4, project1, site1, management1, profiles)
+    add_rows(2, 4)
     protocols, summary_3x, queries_3x = _collecting_summary(project1)
 
     assert len(summary_1x) == 2
@@ -492,6 +497,7 @@ def test_collecting_summary_query_count_independent_of_row_count(
         assert sorted(methods) == sorted(COLLECTING_SUMMARY_PROTOCOLS)
         for method in methods.values():
             profile_summary = method["profile_summary"]
+            assert len(profile_summary) == 3
             assert profile_summary[str(profile1.pk)]["profile_name"] == profile1.full_name
             assert profile_summary[str(nameless.pk)]["profile_name"] == "nameless"
             assert len(profile_summary[str(nameless.pk)]["collect_records"]) == 1
