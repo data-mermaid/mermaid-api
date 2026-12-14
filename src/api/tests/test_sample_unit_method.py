@@ -332,8 +332,24 @@ def _project_locks(queries):
     return [
         q
         for q in queries.captured_queries
-        if 'FROM "project"' in q["sql"] and q["sql"].endswith("FOR UPDATE")
+        if 'FROM "project"' in q["sql"] and q["sql"].endswith("FOR NO KEY UPDATE")
     ]
+
+
+def _locks_method_before_project(queries):
+    """Sample unit method row locked before the project row (deadlock-safe order)."""
+    sqls = [q["sql"] for q in queries.captured_queries]
+    method_lock = next(
+        i
+        for i, sql in enumerate(sqls)
+        if 'FROM "project"' not in sql and sql.endswith("FOR UPDATE")
+    )
+    project_lock = next(
+        i
+        for i, sql in enumerate(sqls)
+        if 'FROM "project"' in sql and sql.endswith("FOR NO KEY UPDATE")
+    )
+    return method_lock < project_lock
 
 
 @pytest.fixture
@@ -362,6 +378,7 @@ def test_edit_sample_unit_method_saves_project_once(
     assert not ObsBenthicPIT.objects.filter(benthicpit=benthic_pit_with_many_obs).exists()
     assert len(_project_updates(queries)) == 1
     assert len(_project_locks(queries)) == 1
+    assert _locks_method_before_project(queries)
     assert Project.objects.get(pk=project1.pk).updated_on > updated_on
 
 
@@ -382,4 +399,5 @@ def test_delete_sample_unit_method_saves_project_once(
     assert not ObsBenthicPIT.objects.filter(benthicpit=benthic_pit_with_many_obs).exists()
     assert len(_project_updates(queries)) == 1
     assert len(_project_locks(queries)) == 1
+    assert _locks_method_before_project(queries)
     assert Project.objects.get(pk=project1.pk).updated_on > updated_on
