@@ -5,6 +5,7 @@ from django.core.serializers.json import DjangoJSONEncoder
 from sqltables import SQLTableArg, SQLTableManager
 from . import Project
 from .base import ExtendedManager, ExtendedQuerySet
+from .sql_models.base import bleaching_se_sql
 
 
 class SummarySampleEventBaseModel(models.Model):
@@ -71,7 +72,7 @@ class SummarySampleEventBaseModel(models.Model):
 
 
 class SummarySampleEventSQLModel(SummarySampleEventBaseModel):
-    sql = """
+    sql = f"""
         WITH beltfish_su AS (
             SELECT * FROM summary_belt_fish_su WHERE project_id = '%(project_id)s'::uuid
         ),
@@ -93,6 +94,9 @@ class SummarySampleEventSQLModel(SummarySampleEventBaseModel):
         beltinvert_su AS (
             SELECT * FROM summary_belt_invert_su WHERE project_id = '%(project_id)s'::uuid
         ),
+        {bleaching_se_sql("benthiclit_su", "length", "benthiclit_se_bleaching")},
+        {bleaching_se_sql("benthicpit_su", "points", "benthicpit_se_bleaching")},
+        {bleaching_se_sql("bleachingqc_su", "colonies", "bleachingqc_se_bleaching", include_bleaching_count=False)},
         parties AS MATERIALIZED (
             SELECT
                 mps.management_id,
@@ -260,7 +264,7 @@ class SummarySampleEventSQLModel(SummarySampleEventBaseModel):
                 fbff.biomass_kgha_fish_family_avg END),
                 'biomass_kgha_fish_family_sd', (CASE WHEN project.data_policy_beltfish < 50 AND NOT %(has_access)s THEN NULL ELSE
                 fbff.biomass_kgha_fish_family_sd END)
-            )), '{}'),
+            )), '{{}}'),
             'benthiclit', NULLIF(jsonb_strip_nulls(jsonb_build_object(
                 'sample_unit_count', bl.sample_unit_count,
                 'percent_cover_benthic_category_avg', (CASE WHEN project.data_policy_benthiclit < 50 AND NOT %(has_access)s THEN NULL ELSE
@@ -270,8 +274,22 @@ class SummarySampleEventSQLModel(SummarySampleEventBaseModel):
                 'percent_cover_life_histories_avg', (CASE WHEN project.data_policy_benthiclit < 50 AND NOT %(has_access)s THEN NULL ELSE
                 bl.percent_cover_life_histories_avg END),
                 'percent_cover_life_histories_sd', (CASE WHEN project.data_policy_benthiclit < 50 AND NOT %(has_access)s THEN NULL ELSE
-                bl.percent_cover_life_histories_sd END)
-            )), '{}'),
+                bl.percent_cover_life_histories_sd END),
+                'bleaching_sample_unit_count', (CASE WHEN project.data_policy_benthiclit < 50 AND NOT %(has_access)s THEN NULL ELSE
+                benthiclit_bleaching.bleaching_sample_unit_count END),
+                'bleaching_hard_coral_sample_unit_count', (CASE WHEN project.data_policy_benthiclit < 50 AND NOT %(has_access)s THEN NULL ELSE
+                benthiclit_bleaching.bleaching_hard_coral_sample_unit_count END),
+                'bleaching_soft_coral_sample_unit_count', (CASE WHEN project.data_policy_benthiclit < 50 AND NOT %(has_access)s THEN NULL ELSE
+                benthiclit_bleaching.bleaching_soft_coral_sample_unit_count END),
+                'bleaching_hard_coral_length', (CASE WHEN project.data_policy_benthiclit < 50 AND NOT %(has_access)s THEN NULL ELSE
+                benthiclit_bleaching.bleaching_hard_coral_length END),
+                'bleaching_soft_coral_length', (CASE WHEN project.data_policy_benthiclit < 50 AND NOT %(has_access)s THEN NULL ELSE
+                benthiclit_bleaching.bleaching_soft_coral_length END),
+                'percent_bleached_hard_coral', (CASE WHEN project.data_policy_benthiclit < 50 AND NOT %(has_access)s THEN NULL ELSE
+                benthiclit_bleaching.percent_bleached_hard_coral END),
+                'percent_bleached_soft_coral', (CASE WHEN project.data_policy_benthiclit < 50 AND NOT %(has_access)s THEN NULL ELSE
+                benthiclit_bleaching.percent_bleached_soft_coral END)
+            )), '{{}}'),
             'benthicpit', NULLIF(jsonb_strip_nulls(jsonb_build_object(
                 'sample_unit_count', bp.sample_unit_count,
                 'percent_cover_benthic_category_avg', (CASE WHEN project.data_policy_benthicpit < 50 AND NOT %(has_access)s THEN NULL ELSE
@@ -281,8 +299,22 @@ class SummarySampleEventSQLModel(SummarySampleEventBaseModel):
                 'percent_cover_life_histories_avg', (CASE WHEN project.data_policy_benthicpit < 50 AND NOT %(has_access)s THEN NULL ELSE
                 bp.percent_cover_life_histories_avg END),
                 'percent_cover_life_histories_sd', (CASE WHEN project.data_policy_benthicpit < 50 AND NOT %(has_access)s THEN NULL ELSE
-                bp.percent_cover_life_histories_sd END)
-            )), '{}'),
+                bp.percent_cover_life_histories_sd END),
+                'bleaching_sample_unit_count', (CASE WHEN project.data_policy_benthicpit < 50 AND NOT %(has_access)s THEN NULL ELSE
+                benthicpit_bleaching.bleaching_sample_unit_count END),
+                'bleaching_hard_coral_sample_unit_count', (CASE WHEN project.data_policy_benthicpit < 50 AND NOT %(has_access)s THEN NULL ELSE
+                benthicpit_bleaching.bleaching_hard_coral_sample_unit_count END),
+                'bleaching_soft_coral_sample_unit_count', (CASE WHEN project.data_policy_benthicpit < 50 AND NOT %(has_access)s THEN NULL ELSE
+                benthicpit_bleaching.bleaching_soft_coral_sample_unit_count END),
+                'bleaching_hard_coral_points', (CASE WHEN project.data_policy_benthicpit < 50 AND NOT %(has_access)s THEN NULL ELSE
+                benthicpit_bleaching.bleaching_hard_coral_points END),
+                'bleaching_soft_coral_points', (CASE WHEN project.data_policy_benthicpit < 50 AND NOT %(has_access)s THEN NULL ELSE
+                benthicpit_bleaching.bleaching_soft_coral_points END),
+                'percent_bleached_hard_coral', (CASE WHEN project.data_policy_benthicpit < 50 AND NOT %(has_access)s THEN NULL ELSE
+                benthicpit_bleaching.percent_bleached_hard_coral END),
+                'percent_bleached_soft_coral', (CASE WHEN project.data_policy_benthicpit < 50 AND NOT %(has_access)s THEN NULL ELSE
+                benthicpit_bleaching.percent_bleached_soft_coral END)
+            )), '{{}}'),
             'benthicpqt', NULLIF(jsonb_strip_nulls(jsonb_build_object(
                 'sample_unit_count', pqt.sample_unit_count,
                 'percent_cover_benthic_category_avg', (CASE WHEN project.data_policy_benthicpqt < 50 AND NOT %(has_access)s THEN NULL ELSE
@@ -293,14 +325,14 @@ class SummarySampleEventSQLModel(SummarySampleEventBaseModel):
                 pqt.percent_cover_life_histories_avg END),
                 'percent_cover_life_histories_sd', (CASE WHEN project.data_policy_benthicpqt < 50 AND NOT %(has_access)s THEN NULL ELSE
                 pqt.percent_cover_life_histories_sd END)
-            )), '{}'),
+            )), '{{}}'),
             'habitatcomplexity', NULLIF(jsonb_strip_nulls(jsonb_build_object(
                 'sample_unit_count', hc.sample_unit_count,
                 'score_avg_avg', (CASE WHEN project.data_policy_habitatcomplexity < 50 AND NOT %(has_access)s THEN NULL ELSE hc.score_avg_avg END),
                 'score_avg_sd', (CASE WHEN project.data_policy_habitatcomplexity < 50 AND NOT %(has_access)s THEN NULL ELSE hc.score_avg_sd END),
                 'observation_count_avg', (CASE WHEN project.data_policy_habitatcomplexity < 50 AND NOT %(has_access)s THEN NULL ELSE hc.observation_count_avg END),
                 'observation_count_sd', (CASE WHEN project.data_policy_habitatcomplexity < 50 AND NOT %(has_access)s THEN NULL ELSE hc.observation_count_sd END)
-            )), '{}'),
+            )), '{{}}'),
             'colonies_bleached', NULLIF(jsonb_strip_nulls(jsonb_build_object(
                 'sample_unit_count', bleachingqc.sample_unit_count,
                 'count_total_avg', (CASE WHEN project.data_policy_bleachingqc < 50 AND NOT %(has_access)s THEN NULL ELSE bleachingqc.count_total_avg
@@ -326,8 +358,20 @@ class SummarySampleEventSQLModel(SummarySampleEventBaseModel):
                 'percent_cover_life_histories_avg', (CASE WHEN project.data_policy_bleachingqc < 50 AND NOT %(has_access)s THEN NULL ELSE
                 bleachingqc.percent_cover_life_histories_avg END),
                 'percent_cover_life_histories_sd', (CASE WHEN project.data_policy_bleachingqc < 50 AND NOT %(has_access)s THEN NULL ELSE
-                bleachingqc.percent_cover_life_histories_sd END)
-            )), '{}'),
+                bleachingqc.percent_cover_life_histories_sd END),
+                'bleaching_hard_coral_sample_unit_count', (CASE WHEN project.data_policy_bleachingqc < 50 AND NOT %(has_access)s THEN NULL ELSE
+                bleachingqc_bleaching.bleaching_hard_coral_sample_unit_count END),
+                'bleaching_soft_coral_sample_unit_count', (CASE WHEN project.data_policy_bleachingqc < 50 AND NOT %(has_access)s THEN NULL ELSE
+                bleachingqc_bleaching.bleaching_soft_coral_sample_unit_count END),
+                'bleaching_hard_coral_colonies', (CASE WHEN project.data_policy_bleachingqc < 50 AND NOT %(has_access)s THEN NULL ELSE
+                bleachingqc_bleaching.bleaching_hard_coral_colonies END),
+                'bleaching_soft_coral_colonies', (CASE WHEN project.data_policy_bleachingqc < 50 AND NOT %(has_access)s THEN NULL ELSE
+                bleachingqc_bleaching.bleaching_soft_coral_colonies END),
+                'percent_bleached_hard_coral', (CASE WHEN project.data_policy_bleachingqc < 50 AND NOT %(has_access)s THEN NULL ELSE
+                bleachingqc_bleaching.percent_bleached_hard_coral END),
+                'percent_bleached_soft_coral', (CASE WHEN project.data_policy_bleachingqc < 50 AND NOT %(has_access)s THEN NULL ELSE
+                bleachingqc_bleaching.percent_bleached_soft_coral END)
+            )), '{{}}'),
             'quadrat_benthic_percent', NULLIF(jsonb_strip_nulls(jsonb_build_object(
                 'sample_unit_count', bleachingqc.sample_unit_count,
                 'percent_hard_avg_avg', (CASE WHEN project.data_policy_bleachingqc < 50 AND NOT %(has_access)s THEN NULL ELSE
@@ -338,7 +382,7 @@ class SummarySampleEventSQLModel(SummarySampleEventBaseModel):
                 bleachingqc.percent_algae_avg_avg END),
                 'quadrat_count_avg', (CASE WHEN project.data_policy_bleachingqc < 50 AND NOT %(has_access)s THEN NULL ELSE
                 bleachingqc.quadrat_count_avg END)
-            )), '{}'),
+            )), '{{}}'),
             'macroinvertebrate', NULLIF(jsonb_strip_nulls(jsonb_build_object(
                 'sample_unit_count', mi.sample_unit_count,
                 'count_total_avg', (CASE WHEN project.data_policy_macroinvertebrate < 50 AND NOT %(has_access)s THEN NULL ELSE mi.count_total_avg END),
@@ -347,7 +391,7 @@ class SummarySampleEventSQLModel(SummarySampleEventBaseModel):
                 'density_indha_sd', (CASE WHEN project.data_policy_macroinvertebrate < 50 AND NOT %(has_access)s THEN NULL ELSE mi.density_indha_sd END),
                 'density_indha_group_interest_avg', (CASE WHEN project.data_policy_macroinvertebrate < 50 AND NOT %(has_access)s THEN NULL ELSE migoi.density_indha_group_interest_avg END),
                 'density_indha_group_interest_sd', (CASE WHEN project.data_policy_macroinvertebrate < 50 AND NOT %(has_access)s THEN NULL ELSE migoi.density_indha_group_interest_sd END)
-            )), '{}')
+            )), '{{}}')
         )) AS protocols
 
         FROM sample_event
@@ -501,6 +545,8 @@ class SummarySampleEventSQLModel(SummarySampleEventBaseModel):
             percent_cover_life_histories_avg,
             percent_cover_life_histories_sd
         ) bl ON (sample_event.id = bl.sample_event_id)
+        LEFT JOIN benthiclit_se_bleaching benthiclit_bleaching
+        ON (sample_event.id = benthiclit_bleaching.sample_event_id)
 
         LEFT JOIN (
             SELECT benthicpit_su.sample_event_id,
@@ -549,6 +595,8 @@ class SummarySampleEventSQLModel(SummarySampleEventBaseModel):
             percent_cover_life_histories_avg,
             percent_cover_life_histories_sd
         ) bp ON (sample_event.id = bp.sample_event_id)
+        LEFT JOIN benthicpit_se_bleaching benthicpit_bleaching
+        ON (sample_event.id = benthicpit_bleaching.sample_event_id)
 
         LEFT JOIN (
             SELECT benthicpqt_su.sample_event_id,
@@ -631,7 +679,7 @@ class SummarySampleEventSQLModel(SummarySampleEventBaseModel):
             percent_cover_life_histories_avg,
             percent_cover_life_histories_sd
             FROM bleachingqc_su
-            INNER JOIN (
+            LEFT JOIN (
                 SELECT sample_event_id,
                 jsonb_object_agg(bleachingqc_su_lh.name, ROUND(proportion_avg :: numeric, 2)) AS percent_cover_life_histories_avg,
                 jsonb_object_agg(bleachingqc_su_lh.name, ROUND(proportion_sd :: numeric, 2)) AS percent_cover_life_histories_sd
@@ -652,6 +700,8 @@ class SummarySampleEventSQLModel(SummarySampleEventBaseModel):
             percent_cover_life_histories_avg,
             percent_cover_life_histories_sd
         ) bleachingqc ON (sample_event.id = bleachingqc.sample_event_id)
+        LEFT JOIN bleachingqc_se_bleaching bleachingqc_bleaching
+        ON (sample_event.id = bleachingqc_bleaching.sample_event_id)
 
         LEFT JOIN (
             SELECT sample_event_id,

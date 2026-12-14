@@ -10,13 +10,17 @@ from .base import (
 from .validators import (
     AllAttributesSameCategoryValidator,
     BenthicLITObservationTotalLengthValidator,
+    BleachingStatusMissingValidator,
+    BleachingStatusValidator,
     DepthValidator,
     DifferentTransectLengthValidator,
     DrySubmitValidator,
+    IncludeBleachingValidator,
     LenSurveyedValidator,
     ListRequiredValidator,
     ManagementRuleValidator,
     ObservationCountValidator,
+    PositiveIntegerValidator,
     RegionValidator,
     RequiredValidator,
     SampleDateValidator,
@@ -126,6 +130,12 @@ benthic_lit_validations = [
         validation_type=VALUE_VALIDATION_TYPE,
     ),
     Validation(
+        validator=PositiveIntegerValidator(key_path="data.benthic_transect.number"),
+        paths=["data.benthic_transect.number"],
+        validation_level=FIELD_LEVEL,
+        validation_type=VALUE_VALIDATION_TYPE,
+    ),
+    Validation(
         validator=RequiredValidator(
             path="data.benthic_transect.depth",
         ),
@@ -227,6 +237,30 @@ benthic_lit_validations = [
     ),
     Validation(
         validator=AllAttributesSameCategoryValidator(obs_benthic_path="data.obs_benthic_lits"),
+        paths=["data.obs_benthic_lits"],
+        validation_level=RECORD_LEVEL,
+        validation_type=VALUE_VALIDATION_TYPE,
+    ),
+    Validation(
+        validator=IncludeBleachingValidator(include_bleaching_path="data.include_bleaching"),
+        paths=["data.include_bleaching"],
+        validation_level=FIELD_LEVEL,
+        validation_type=VALUE_VALIDATION_TYPE,
+    ),
+    Validation(
+        validator=BleachingStatusValidator(
+            include_bleaching_path="data.include_bleaching",
+            observations_path="data.obs_benthic_lits",
+        ),
+        paths=["data.obs_benthic_lits"],
+        validation_level=ROW_LEVEL,
+        validation_type=LIST_VALIDATION_TYPE,
+    ),
+    Validation(
+        validator=BleachingStatusMissingValidator(
+            include_bleaching_path="data.include_bleaching",
+            observations_path="data.obs_benthic_lits",
+        ),
         paths=["data.obs_benthic_lits"],
         validation_level=RECORD_LEVEL,
         validation_type=VALUE_VALIDATION_TYPE,

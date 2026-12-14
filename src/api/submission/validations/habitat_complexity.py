@@ -21,6 +21,7 @@ from .validators import (
     ListRequiredValidator,
     ListScoreValidator,
     ManagementRuleValidator,
+    PositiveIntegerValidator,
     RequiredValidator,
     SampleDateValidator,
     SampleTimeValidator,
@@ -129,6 +130,12 @@ habcomp_validations = [
         validation_type=VALUE_VALIDATION_TYPE,
     ),
     Validation(
+        validator=PositiveIntegerValidator(key_path="data.benthic_transect.number"),
+        paths=["data.benthic_transect.number"],
+        validation_level=FIELD_LEVEL,
+        validation_type=VALUE_VALIDATION_TYPE,
+    ),
+    Validation(
         validator=RequiredValidator(
             path="data.benthic_transect.depth",
         ),
@@ -215,6 +222,7 @@ habcomp_validations = [
     Validation(
         validator=BenthicIntervalObservationCountValidator(
             len_surveyed_path="data.benthic_transect.len_surveyed",
+            interval_start_path="data.interval_start",
             interval_size_path="data.interval_size",
             observations_path="data.obs_habitat_complexities",
         ),

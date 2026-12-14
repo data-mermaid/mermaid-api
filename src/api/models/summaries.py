@@ -309,6 +309,9 @@ class BenthicPITObsModel(BaseObsModel):
     benthic_category = models.CharField(max_length=100, null=True, blank=True)
     benthic_attribute = models.CharField(max_length=100, null=True, blank=True)
     growth_form = models.CharField(max_length=100, null=True, blank=True)
+    include_bleaching = models.BooleanField(default=False)
+    bleaching_status = models.PositiveSmallIntegerField(null=True, blank=True)
+    bleaching_status_name = models.CharField(max_length=100, null=True, blank=True)
     life_histories = models.JSONField(null=True, blank=True)
     observation_notes = models.TextField(blank=True)
     data_policy_benthicpit = models.CharField(max_length=50)
@@ -336,6 +339,12 @@ class BenthicPITSUModel(BaseSUModel):
     )
     percent_cover_benthic_category = models.JSONField(null=True, blank=True)
     percent_cover_life_histories = models.JSONField(null=True, blank=True)
+    include_bleaching = models.BooleanField(default=False)
+    bleaching_hard_coral_points = models.PositiveIntegerField(null=True, blank=True)
+    bleaching_soft_coral_points = models.PositiveIntegerField(null=True, blank=True)
+    percent_bleached_hard_coral = models.JSONField(null=True, blank=True)
+    percent_bleached_soft_coral = models.JSONField(null=True, blank=True)
+    bleaching_status_amounts = models.JSONField(null=True, blank=True)  # internal: exact SE pooling
     data_policy_benthicpit = models.CharField(max_length=50)
     pseudosu_id = models.UUIDField()
 
@@ -363,6 +372,13 @@ class BenthicPITSEModel(BaseSummaryModel):
     percent_cover_benthic_category_sd = models.JSONField(null=True, blank=True)
     percent_cover_life_histories_avg = models.JSONField(null=True, blank=True)
     percent_cover_life_histories_sd = models.JSONField(null=True, blank=True)
+    bleaching_sample_unit_count = models.PositiveSmallIntegerField(default=0)
+    bleaching_hard_coral_sample_unit_count = models.PositiveSmallIntegerField(default=0)
+    bleaching_soft_coral_sample_unit_count = models.PositiveSmallIntegerField(default=0)
+    bleaching_hard_coral_points = models.PositiveIntegerField(null=True, blank=True)
+    bleaching_soft_coral_points = models.PositiveIntegerField(null=True, blank=True)
+    percent_bleached_hard_coral = models.JSONField(null=True, blank=True)
+    percent_bleached_soft_coral = models.JSONField(null=True, blank=True)
     data_policy_benthicpit = models.CharField(max_length=50)
 
     class Meta:
@@ -382,6 +398,9 @@ class BenthicLITObsModel(BaseObsModel):
     benthic_category = models.CharField(max_length=100, null=True, blank=True)
     benthic_attribute = models.CharField(max_length=100, null=True, blank=True)
     growth_form = models.CharField(max_length=100, null=True, blank=True)
+    include_bleaching = models.BooleanField(default=False)
+    bleaching_status = models.PositiveSmallIntegerField(null=True, blank=True)
+    bleaching_status_name = models.CharField(max_length=100, null=True, blank=True)
     life_histories = models.JSONField(null=True, blank=True)
     observation_notes = models.TextField(blank=True)
     data_policy_benthiclit = models.CharField(max_length=50)
@@ -401,6 +420,12 @@ class BenthicLITSUModel(BaseSUModel):
     reef_slope = models.CharField(max_length=50, null=True, blank=True)
     percent_cover_benthic_category = models.JSONField(null=True, blank=True)
     percent_cover_life_histories = models.JSONField(null=True, blank=True)
+    include_bleaching = models.BooleanField(default=False)
+    bleaching_hard_coral_length = models.PositiveIntegerField(null=True, blank=True)
+    bleaching_soft_coral_length = models.PositiveIntegerField(null=True, blank=True)
+    percent_bleached_hard_coral = models.JSONField(null=True, blank=True)
+    percent_bleached_soft_coral = models.JSONField(null=True, blank=True)
+    bleaching_status_amounts = models.JSONField(null=True, blank=True)  # internal: exact SE pooling
     data_policy_benthiclit = models.CharField(max_length=50)
     pseudosu_id = models.UUIDField()
 
@@ -428,6 +453,13 @@ class BenthicLITSEModel(BaseSummaryModel):
     percent_cover_benthic_category_sd = models.JSONField(null=True, blank=True)
     percent_cover_life_histories_avg = models.JSONField(null=True, blank=True)
     percent_cover_life_histories_sd = models.JSONField(null=True, blank=True)
+    bleaching_sample_unit_count = models.PositiveSmallIntegerField(default=0)
+    bleaching_hard_coral_sample_unit_count = models.PositiveSmallIntegerField(default=0)
+    bleaching_soft_coral_sample_unit_count = models.PositiveSmallIntegerField(default=0)
+    bleaching_hard_coral_length = models.PositiveIntegerField(null=True, blank=True)
+    bleaching_soft_coral_length = models.PositiveIntegerField(null=True, blank=True)
+    percent_bleached_hard_coral = models.JSONField(null=True, blank=True)
+    percent_bleached_soft_coral = models.JSONField(null=True, blank=True)
     data_policy_benthiclit = models.CharField(max_length=50)
 
     class Meta:
@@ -553,14 +585,30 @@ class BleachingQCSUModel(BaseSUModel):
     quadrat_size = models.DecimalField(decimal_places=2, max_digits=6)
     count_genera = models.PositiveSmallIntegerField(default=0)
     count_total = models.PositiveSmallIntegerField(default=0)
-    percent_normal = models.DecimalField(max_digits=4, decimal_places=1, default=0)
-    percent_pale = models.DecimalField(max_digits=4, decimal_places=1, default=0)
-    percent_20 = models.DecimalField(max_digits=4, decimal_places=1, default=0)
-    percent_50 = models.DecimalField(max_digits=4, decimal_places=1, default=0)
-    percent_80 = models.DecimalField(max_digits=4, decimal_places=1, default=0)
-    percent_100 = models.DecimalField(max_digits=4, decimal_places=1, default=0)
-    percent_dead = models.DecimalField(max_digits=4, decimal_places=1, default=0)
-    percent_bleached = models.DecimalField(max_digits=4, decimal_places=1, default=0)
+    percent_normal = models.DecimalField(
+        max_digits=4, decimal_places=1, default=0, null=True, blank=True
+    )
+    percent_pale = models.DecimalField(
+        max_digits=4, decimal_places=1, default=0, null=True, blank=True
+    )
+    percent_20 = models.DecimalField(
+        max_digits=4, decimal_places=1, default=0, null=True, blank=True
+    )
+    percent_50 = models.DecimalField(
+        max_digits=4, decimal_places=1, default=0, null=True, blank=True
+    )
+    percent_80 = models.DecimalField(
+        max_digits=4, decimal_places=1, default=0, null=True, blank=True
+    )
+    percent_100 = models.DecimalField(
+        max_digits=4, decimal_places=1, default=0, null=True, blank=True
+    )
+    percent_dead = models.DecimalField(
+        max_digits=4, decimal_places=1, default=0, null=True, blank=True
+    )
+    percent_bleached = models.DecimalField(
+        max_digits=4, decimal_places=1, default=0, null=True, blank=True
+    )
     quadrat_count = models.PositiveSmallIntegerField(default=0, null=True, blank=True)
     percent_hard_avg = models.DecimalField(
         max_digits=4, decimal_places=1, default=0, null=True, blank=True
@@ -581,6 +629,11 @@ class BleachingQCSUModel(BaseSUModel):
         max_digits=4, decimal_places=1, default=0, null=True, blank=True
     )
     percent_cover_life_histories = models.JSONField(null=True, blank=True)
+    bleaching_hard_coral_colonies = models.PositiveIntegerField(null=True, blank=True)
+    bleaching_soft_coral_colonies = models.PositiveIntegerField(null=True, blank=True)
+    percent_bleached_hard_coral = models.JSONField(null=True, blank=True)
+    percent_bleached_soft_coral = models.JSONField(null=True, blank=True)
+    bleaching_status_amounts = models.JSONField(null=True, blank=True)  # internal: exact SE pooling
     data_policy_bleachingqc = models.CharField(max_length=50)
     pseudosu_id = models.UUIDField()
 
@@ -609,21 +662,33 @@ class BleachingQCSEModel(BaseSummaryModel):
     count_total_sd = models.DecimalField(max_digits=5, decimal_places=1, blank=True, null=True)
     count_genera_avg = models.DecimalField(max_digits=4, decimal_places=1)
     count_genera_sd = models.DecimalField(max_digits=4, decimal_places=1, blank=True, null=True)
-    percent_normal_avg = models.DecimalField(max_digits=4, decimal_places=1)
+    percent_normal_avg = models.DecimalField(max_digits=4, decimal_places=1, null=True, blank=True)
     percent_normal_sd = models.DecimalField(max_digits=4, decimal_places=1, blank=True, null=True)
-    percent_pale_avg = models.DecimalField(max_digits=4, decimal_places=1)
+    percent_pale_avg = models.DecimalField(max_digits=4, decimal_places=1, null=True, blank=True)
     percent_pale_sd = models.DecimalField(max_digits=4, decimal_places=1, blank=True, null=True)
-    percent_20_avg = models.DecimalField(max_digits=4, decimal_places=1, default=0)
+    percent_20_avg = models.DecimalField(
+        max_digits=4, decimal_places=1, default=0, null=True, blank=True
+    )
     percent_20_sd = models.DecimalField(max_digits=4, decimal_places=1, blank=True, null=True)
-    percent_50_avg = models.DecimalField(max_digits=4, decimal_places=1, default=0)
+    percent_50_avg = models.DecimalField(
+        max_digits=4, decimal_places=1, default=0, null=True, blank=True
+    )
     percent_50_sd = models.DecimalField(max_digits=4, decimal_places=1, blank=True, null=True)
-    percent_80_avg = models.DecimalField(max_digits=4, decimal_places=1, default=0)
+    percent_80_avg = models.DecimalField(
+        max_digits=4, decimal_places=1, default=0, null=True, blank=True
+    )
     percent_80_sd = models.DecimalField(max_digits=4, decimal_places=1, blank=True, null=True)
-    percent_100_avg = models.DecimalField(max_digits=4, decimal_places=1, default=0)
+    percent_100_avg = models.DecimalField(
+        max_digits=4, decimal_places=1, default=0, null=True, blank=True
+    )
     percent_100_sd = models.DecimalField(max_digits=4, decimal_places=1, blank=True, null=True)
-    percent_dead_avg = models.DecimalField(max_digits=4, decimal_places=1, default=0)
+    percent_dead_avg = models.DecimalField(
+        max_digits=4, decimal_places=1, default=0, null=True, blank=True
+    )
     percent_dead_sd = models.DecimalField(max_digits=4, decimal_places=1, blank=True, null=True)
-    percent_bleached_avg = models.DecimalField(max_digits=4, decimal_places=1)
+    percent_bleached_avg = models.DecimalField(
+        max_digits=4, decimal_places=1, null=True, blank=True
+    )
     percent_bleached_sd = models.DecimalField(max_digits=4, decimal_places=1, blank=True, null=True)
     quadrat_count_avg = models.DecimalField(max_digits=4, decimal_places=1, null=True, blank=True)
     percent_hard_avg_avg = models.DecimalField(
@@ -642,6 +707,12 @@ class BleachingQCSEModel(BaseSummaryModel):
     )
     percent_cover_life_histories_avg = models.JSONField(null=True, blank=True)
     percent_cover_life_histories_sd = models.JSONField(null=True, blank=True)
+    bleaching_hard_coral_sample_unit_count = models.PositiveSmallIntegerField(default=0)
+    bleaching_soft_coral_sample_unit_count = models.PositiveSmallIntegerField(default=0)
+    bleaching_hard_coral_colonies = models.PositiveIntegerField(null=True, blank=True)
+    bleaching_soft_coral_colonies = models.PositiveIntegerField(null=True, blank=True)
+    percent_bleached_hard_coral = models.JSONField(null=True, blank=True)
+    percent_bleached_soft_coral = models.JSONField(null=True, blank=True)
     data_policy_bleachingqc = models.CharField(max_length=50)
 
     class Meta:

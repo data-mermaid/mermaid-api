@@ -67,6 +67,9 @@ class AllEqualValidator(BaseValidator):
 
 class DuplicateValidator(BaseValidator):
     DUPLICATE_VALUES = "duplicate_values"
+    # Rows whose key values are all blank have nothing to compare; e.g. the webapp shows "-"
+    # for every interval when interval size is 0.
+    EMPTY_VALUES = ("", "-")
 
     def __init__(self, list_path, key_paths, **kwargs):
         self.list_path = list_path
@@ -85,7 +88,12 @@ class DuplicateValidator(BaseValidator):
         duplicate_tracker = defaultdict(list)
 
         for n, record in enumerate(records):
-            vals = [str(self.get_value(record, key_path) or "") for key_path in self.key_paths]
+            vals = [
+                "" if (v := self.get_value(record, key_path)) is None else str(v).strip()
+                for key_path in self.key_paths
+            ]
+            if all(v in self.EMPTY_VALUES for v in vals):
+                continue
             uid = record.get(self.unique_identifier_key)
 
             duplicate_tracker[":::".join(vals)].append({"id": uid, "index": n})
@@ -100,24 +108,28 @@ class DuplicateValidator(BaseValidator):
 class PositiveIntegerValidator(BaseValidator):
     NOT_POSITIVE_INTEGER = "not_positive_integer"
 
-    def __init__(self, key_path, **kwargs):
+    def __init__(self, key_path, allow_zero=False, **kwargs):
         self.key_path = key_path
+        self.allow_zero = allow_zero
         super().__init__(**kwargs)
 
     @validator_result
     def __call__(self, collect_record, **kwargs):
         val = self.get_value(collect_record, self.key_path)
+        min_val = 0 if self.allow_zero else 1
 
-        if isinstance(val, int) is False or val < 0:
+        # bool is an int subclass; True/False are not valid numbers here
+        if isinstance(val, bool) or not isinstance(val, int) or val < min_val:
             return ERROR, self.NOT_POSITIVE_INTEGER
 
         return OK
 
 
 class ListPositiveIntegerValidator(BaseValidator):
-    def __init__(self, list_path, key_path, **kwargs):
+    def __init__(self, list_path, key_path, allow_zero=False, **kwargs):
         self.list_path = list_path
         self.key_path = key_path
+        self.allow_zero = allow_zero
         self.unique_identifier_label = kwargs.get("unique_identifier_label")
         self.unique_identifier_key = kwargs.get("unique_identifier_key")
 
@@ -126,5 +138,5 @@ class ListPositiveIntegerValidator(BaseValidator):
     @validate_list
     def __call__(self, collect_record, **kwargs):
         records = self.get_value(collect_record, self.list_path)
-        validator = PositiveIntegerValidator(self.key_path)
+        validator = PositiveIntegerValidator(self.key_path, allow_zero=self.allow_zero)
         return validator, records
