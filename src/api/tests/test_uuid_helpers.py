@@ -150,7 +150,7 @@ def test_create_collecting_summary_skips_non_string_site(project1, profile1, sit
         profile=profile1,
         data={
             "protocol": FISHBELT_PROTOCOL,
-            "sample_event": {"site": str(site1.pk), "management": {"id": 1}},
+            "sample_event": {"site": str(site1.pk), "management": "nope"},
         },
     )
 
