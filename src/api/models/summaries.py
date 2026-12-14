@@ -585,14 +585,30 @@ class BleachingQCSUModel(BaseSUModel):
     quadrat_size = models.DecimalField(decimal_places=2, max_digits=6)
     count_genera = models.PositiveSmallIntegerField(default=0)
     count_total = models.PositiveSmallIntegerField(default=0)
-    percent_normal = models.DecimalField(max_digits=4, decimal_places=1, default=0)
-    percent_pale = models.DecimalField(max_digits=4, decimal_places=1, default=0)
-    percent_20 = models.DecimalField(max_digits=4, decimal_places=1, default=0)
-    percent_50 = models.DecimalField(max_digits=4, decimal_places=1, default=0)
-    percent_80 = models.DecimalField(max_digits=4, decimal_places=1, default=0)
-    percent_100 = models.DecimalField(max_digits=4, decimal_places=1, default=0)
-    percent_dead = models.DecimalField(max_digits=4, decimal_places=1, default=0)
-    percent_bleached = models.DecimalField(max_digits=4, decimal_places=1, default=0)
+    percent_normal = models.DecimalField(
+        max_digits=4, decimal_places=1, default=0, null=True, blank=True
+    )
+    percent_pale = models.DecimalField(
+        max_digits=4, decimal_places=1, default=0, null=True, blank=True
+    )
+    percent_20 = models.DecimalField(
+        max_digits=4, decimal_places=1, default=0, null=True, blank=True
+    )
+    percent_50 = models.DecimalField(
+        max_digits=4, decimal_places=1, default=0, null=True, blank=True
+    )
+    percent_80 = models.DecimalField(
+        max_digits=4, decimal_places=1, default=0, null=True, blank=True
+    )
+    percent_100 = models.DecimalField(
+        max_digits=4, decimal_places=1, default=0, null=True, blank=True
+    )
+    percent_dead = models.DecimalField(
+        max_digits=4, decimal_places=1, default=0, null=True, blank=True
+    )
+    percent_bleached = models.DecimalField(
+        max_digits=4, decimal_places=1, default=0, null=True, blank=True
+    )
     quadrat_count = models.PositiveSmallIntegerField(default=0, null=True, blank=True)
     percent_hard_avg = models.DecimalField(
         max_digits=4, decimal_places=1, default=0, null=True, blank=True
@@ -646,21 +662,33 @@ class BleachingQCSEModel(BaseSummaryModel):
     count_total_sd = models.DecimalField(max_digits=5, decimal_places=1, blank=True, null=True)
     count_genera_avg = models.DecimalField(max_digits=4, decimal_places=1)
     count_genera_sd = models.DecimalField(max_digits=4, decimal_places=1, blank=True, null=True)
-    percent_normal_avg = models.DecimalField(max_digits=4, decimal_places=1)
+    percent_normal_avg = models.DecimalField(max_digits=4, decimal_places=1, null=True, blank=True)
     percent_normal_sd = models.DecimalField(max_digits=4, decimal_places=1, blank=True, null=True)
-    percent_pale_avg = models.DecimalField(max_digits=4, decimal_places=1)
+    percent_pale_avg = models.DecimalField(max_digits=4, decimal_places=1, null=True, blank=True)
     percent_pale_sd = models.DecimalField(max_digits=4, decimal_places=1, blank=True, null=True)
-    percent_20_avg = models.DecimalField(max_digits=4, decimal_places=1, default=0)
+    percent_20_avg = models.DecimalField(
+        max_digits=4, decimal_places=1, default=0, null=True, blank=True
+    )
     percent_20_sd = models.DecimalField(max_digits=4, decimal_places=1, blank=True, null=True)
-    percent_50_avg = models.DecimalField(max_digits=4, decimal_places=1, default=0)
+    percent_50_avg = models.DecimalField(
+        max_digits=4, decimal_places=1, default=0, null=True, blank=True
+    )
     percent_50_sd = models.DecimalField(max_digits=4, decimal_places=1, blank=True, null=True)
-    percent_80_avg = models.DecimalField(max_digits=4, decimal_places=1, default=0)
+    percent_80_avg = models.DecimalField(
+        max_digits=4, decimal_places=1, default=0, null=True, blank=True
+    )
     percent_80_sd = models.DecimalField(max_digits=4, decimal_places=1, blank=True, null=True)
-    percent_100_avg = models.DecimalField(max_digits=4, decimal_places=1, default=0)
+    percent_100_avg = models.DecimalField(
+        max_digits=4, decimal_places=1, default=0, null=True, blank=True
+    )
     percent_100_sd = models.DecimalField(max_digits=4, decimal_places=1, blank=True, null=True)
-    percent_dead_avg = models.DecimalField(max_digits=4, decimal_places=1, default=0)
+    percent_dead_avg = models.DecimalField(
+        max_digits=4, decimal_places=1, default=0, null=True, blank=True
+    )
     percent_dead_sd = models.DecimalField(max_digits=4, decimal_places=1, blank=True, null=True)
-    percent_bleached_avg = models.DecimalField(max_digits=4, decimal_places=1)
+    percent_bleached_avg = models.DecimalField(
+        max_digits=4, decimal_places=1, null=True, blank=True
+    )
     percent_bleached_sd = models.DecimalField(max_digits=4, decimal_places=1, blank=True, null=True)
     quadrat_count_avg = models.DecimalField(max_digits=4, decimal_places=1, null=True, blank=True)
     percent_hard_avg_avg = models.DecimalField(

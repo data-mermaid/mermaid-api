@@ -27,9 +27,11 @@ bleaching_categories_sql = ", ".join(f"'{name}'" for name in BLEACHING_CATEGORIE
 
 def bleaching_su_columns_sql(amount):
     """
-    SU columns pulled from the `bleaching_percents` CTE built by bleaching_su_sql. `amount` is the
-    unit suffix of the coral totals: "points" (PIT), "length" (LIT, cm) or "colonies"
-    (Bleaching QC).
+    SU columns pulled from a `bleaching_percents` CTE, built by bleaching_su_sql (PIT/LIT) or
+    bleachingqc._bleaching_percents_sql (Bleaching QC). Both builders must output these jsonb
+    columns, each keyed by coral type: percent_bleached, coral_totals and status_amounts.
+    `amount` is the unit suffix of the coral totals: "points" (PIT), "length" (LIT, cm) or
+    "colonies" (Bleaching QC).
     """
     return f"""
     (bleaching_percents.coral_totals->>'{BLEACHING_CATEGORY_HARD_CORAL}')::integer AS bleaching_hard_coral_{amount},
