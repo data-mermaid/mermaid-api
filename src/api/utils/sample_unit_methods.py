@@ -1,6 +1,7 @@
 import uuid
 
 from django.db import transaction
+from rest_framework.exceptions import NotFound
 
 from ..mocks import MockRequest
 from ..models import AuditRecord, Project
@@ -95,9 +96,12 @@ def create_audit_record(profile, event_type, record):
 
 
 @transaction.atomic
-def edit_transect_method(serializer_class, collect_record_owner, request, pk, protocol):
-    # Lock the sample unit method before the project, as perform_destroy does.
-    instance = serializer_class.Meta.model.objects.select_for_update().get(id=pk)
+def edit_transect_method(serializer_class, collect_record_owner, request, instance, protocol):
+    # Re-select FOR UPDATE then lock the project, same order as perform_destroy. A
+    # concurrent delete between the caller's get_object() and this lock 404s, not 500s.
+    instance = type(instance).objects.select_for_update().filter(pk=instance.pk).first()
+    if instance is None:
+        raise NotFound()
     # Save the project once, not once per cascaded observation/observer row.
     with defer_project_updated_on():
         defer_project_save(lock_project(instance))
