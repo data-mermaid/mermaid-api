@@ -8,10 +8,40 @@ from django.forms.models import model_to_dict
 from api.models import Project, ProjectProfile, Revision, SampleEvent
 from api.resources.project_profile import can_remove_member
 from api.resources.sampleunitmethods.sample_unit_methods import SampleUnitMethodView
+from api.utils import normalize_uuid
 from api.utils.sample_unit_methods import get_project
 from ...utils.project import delete_project
 from ...utils.q import submit_job
 from .utils import create_view_request
+
+
+def _authorized_project_id(record, model_class, record_id):
+    """The project the push was authorized against. Used to confirm the record being
+    written actually belongs to that project (sync BOLA, card 2257).
+
+    The permission check authorizes the body `project` whenever it is present, also
+    for a Project record, so use it first. Fall back to the record id only for a
+    Project record without a body `project`."""
+    proj = record.get("project")
+    if proj is None and model_class == Project:
+        proj = record_id
+    return normalize_uuid(proj)
+
+
+def _instance_project_id(instance):
+    if isinstance(instance, Project):
+        return normalize_uuid(instance.pk)
+    return normalize_uuid(getattr(instance, "project_id", None))
+
+
+def _wrong_project(instance, record, model_class, record_id):
+    """True when `instance` belongs to a different project than the one the push
+    was authorized against - a cross-tenant write by record id."""
+    authorized = _authorized_project_id(record, model_class, record_id)
+    if authorized is None:
+        return False
+    inst_proj = _instance_project_id(instance)
+    return inst_proj is not None and inst_proj != authorized
 
 
 def get_request_method(record):
@@ -86,6 +116,11 @@ def apply_changes(request, serializer, record, force=False):
         try:
             instance = model_class.objects.get(pk=record_id)
 
+            # The permission check authorized a project; refuse to act on a record
+            # that belongs to a different one (cross-tenant delete by id, card 2257).
+            if _wrong_project(instance, record, model_class, record_id):
+                return 403, "Forbidden", "Record belongs to a different project"
+
             # If deleting a project, deliberately delete all protected objects!
             if model_class == Project:
                 submit_job(0, True, delete_project, record_id)
@@ -135,8 +170,6 @@ def apply_changes(request, serializer, record, force=False):
 
     instance = None
     last_revision_num = record.get("_last_revision_num")
-    if force is False and _has_push_conflict(record_id, last_revision_num):
-        return 409, "Conflict", None
 
     if last_revision_num is not None:
         try:
@@ -148,9 +181,24 @@ def apply_changes(request, serializer, record, force=False):
                 f"{model_class._meta.model_name.capitalize()} with id {record_id} does not exist",
             )
 
+        # Refuse to update or move a record belonging to another project (card 2257).
+        # Before the conflict check: a 409 first would serialize that record by its
+        # unscoped id and leak its fields (e.g. email/role).
+        if _wrong_project(instance, record, model_class, record_id):
+            return 403, "Forbidden", "Record belongs to a different project"
+
         status_code = 200
     else:
+        # POST path. CreateOrUpdateSerializerMixin.create falls back to update when the
+        # id exists, so apply the cross-project guard here too (card 2257). Same-project
+        # id is an authorized retry and a missing row is a genuine create - both proceed.
+        existing = model_class.objects.filter(pk=record_id).first()
+        if existing is not None and _wrong_project(existing, record, model_class, record_id):
+            return 403, "Forbidden", "Record belongs to a different project"
         status_code = 201
+
+    if force is False and _has_push_conflict(record_id, last_revision_num):
+        return 409, "Conflict", None
 
     s = serializer(instance=instance, data=record, context={"request": request})
 
