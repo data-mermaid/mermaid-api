@@ -6,6 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 from django.core.management.base import BaseCommand
 
+from api.checks import wait_for_migrations
 from api.models import SummaryCacheQueue
 from api.utils.summary_cache import update_summary_cache
 
@@ -40,6 +41,8 @@ class Command(BaseCommand):
 
         signal.signal(signal.SIGINT, self.handle_stop_signal)
         signal.signal(signal.SIGTERM, self.handle_stop_signal)
+
+        wait_for_migrations(self.stop_event)
 
         while not self.stop_event.is_set():
             tasks = SummaryCacheQueue.objects.filter(attempts__lt=self.MAX_ATTEMPTS).order_by(
