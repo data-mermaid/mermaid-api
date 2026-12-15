@@ -15,6 +15,7 @@ from rest_framework.response import Response
 from ..auth_backends import AnonymousJWTAuthentication
 from ..exceptions import check_uuid
 from ..models import (
+    AuthUser,
     CollectRecord,
     Management,
     Profile,
@@ -328,6 +329,19 @@ class ProjectViewSet(BaseApiViewSet):
         project_table = Project._meta.db_table
         collect_record_table = CollectRecord._meta.db_table
 
+        # Profile.full_name counts authusers for nameless profiles; prefetch them
+        # so project_admins doesn't run one COUNT per nameless admin
+        project_profiles = (
+            ProjectProfile.objects.select_related("profile")
+            .prefetch_related(
+                Prefetch(
+                    "profile__authusers",
+                    queryset=AuthUser.objects.only("id", "profile_id"),
+                )
+            )
+            .order_by("profile__last_name", "profile__first_name")
+        )
+
         qs = (
             Project.objects.select_related(
                 "created_by",
@@ -345,9 +359,7 @@ class ProjectViewSet(BaseApiViewSet):
                 # the only profiles prefetch: members, admins and citations all read it
                 Prefetch(
                     "profiles",
-                    queryset=ProjectProfile.objects.select_related("profile").order_by(
-                        "profile__last_name", "profile__first_name"
-                    ),
+                    queryset=project_profiles,
                     to_attr="profiles_by_name",
                 ),
             )
