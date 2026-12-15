@@ -15,6 +15,19 @@ from ..permissions import (
 from .base import BaseAPIFilterSet, BaseAPISerializer, BaseProjectApiViewSet
 
 
+def can_remove_member(instance, user_profile, request):
+    """A non-admin may remove only their own project membership.
+
+    ProjectProfileCollectorPermission admits collectors, so this rule is what stops a
+    collector from removing another member. Called from both the REST delete path and the
+    sync-push delete path (apply_changes) so neither can bypass it. Returns True if the
+    acting user may remove ``instance``.
+    """
+    acting_pp = get_project_profile(instance.project, user_profile, request=request)
+    is_admin = acting_pp is not None and acting_pp.is_admin
+    return is_admin or instance.profile_id == user_profile.pk
+
+
 class ProjectProfileSerializer(BaseAPISerializer):
     profile_name = serializers.ReadOnlyField()
     is_collector = serializers.ReadOnlyField()
@@ -106,11 +119,7 @@ class ProjectProfileViewSet(BaseProjectApiViewSet):
             instance.__dict__.pop("collect_records_count", None)
 
     def perform_destroy(self, instance):
-        # ProjectProfileCollectorPermission admits collectors; they may only remove themselves.
-        user_profile = self.request.user.profile
-        acting_pp = get_project_profile(instance.project, user_profile, request=self.request)
-        is_admin = acting_pp is not None and acting_pp.is_admin
-        if not is_admin and instance.profile_id != getattr(user_profile, "pk", None):
+        if not can_remove_member(instance, self.request.user.profile, self.request):
             raise PermissionDenied("Only a project admin can remove another member.")
 
         with transaction.atomic():

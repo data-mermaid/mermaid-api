@@ -6,6 +6,7 @@ from django.db.models.deletion import ProtectedError
 from django.forms.models import model_to_dict
 
 from api.models import Project, ProjectProfile, Revision, SampleEvent
+from api.resources.project_profile import can_remove_member
 from api.resources.sampleunitmethods.sample_unit_methods import SampleUnitMethodView
 from api.utils.sample_unit_methods import get_project
 from ...utils.project import delete_project
@@ -92,8 +93,14 @@ def apply_changes(request, serializer, record, force=False):
                 return 202, "Project has been flagged for deletion", None
 
             with transaction.atomic():
-                if isinstance(instance, ProjectProfile) and instance.is_last_admin(for_update=True):
-                    return 400, "Last admin cannot be removed", None
+                if isinstance(instance, ProjectProfile):
+                    # Same rule as the REST delete path: a non-admin may remove only
+                    # their own membership (the permission check passes DELETE for any
+                    # collector, so enforce it here too).
+                    if not can_remove_member(instance, request.user.profile, request):
+                        return 403, "Only a project admin can remove another member.", None
+                    if instance.is_last_admin(for_update=True):
+                        return 400, "Last admin cannot be removed", None
 
                 if hasattr(instance, "updated_by_id"):
                     try:
