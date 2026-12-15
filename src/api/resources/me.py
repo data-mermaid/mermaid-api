@@ -13,6 +13,9 @@ from .base import BaseAPISerializer
 
 
 class MeSerializer(BaseAPISerializer):
+    # BaseAPISerializer declares id explicitly, so Meta.read_only_fields can't make it
+    # read-only. Declare it here, or a PUT without an id mints a new default one.
+    id = serializers.UUIDField(read_only=True)
     picture = serializers.ReadOnlyField(source="picture_url")
     projects_bbox = serializers.SerializerMethodField()
     projects = serializers.SerializerMethodField()
