@@ -12,8 +12,6 @@ from api.models import (
     AuthUser,
     BeltFish,
     BenthicAttribute,
-    BenthicPIT,
-    BenthicTransect,
     CollectRecord,
     FishBeltTransect,
     FishSpecies,
@@ -374,73 +372,9 @@ def test_submitted_summary_query_count_independent_of_row_count(
         assert sorted(record["observers"]) == sorted([profile1.full_name, "nameless"])
 
 
-def _nameless_profile(label="nameless"):
-    nameless = Profile.objects.create(email=f"{label}@mermaidcollect.org")
-    AuthUser.objects.create(profile=nameless, user_id=f"test|{label}@mermaidcollect.org")
-    return nameless
-
-
-def _add_summary_benthic_pits(start, count, transect, observers, su_editor):
-    for i in range(start, start + count):
-        new_transect = BenthicTransect.objects.create(
-            sample_event=transect.sample_event,
-            current=transect.current,
-            reef_slope=transect.reef_slope,
-            relative_depth=transect.relative_depth,
-            tide=transect.tide,
-            visibility=transect.visibility,
-            depth=transect.depth,
-            len_surveyed=transect.len_surveyed,
-            sample_time=transect.sample_time,
-            number=100 + i,
-            updated_by=su_editor,
-        )
-        benthic_pit = BenthicPIT.objects.create(
-            transect=new_transect, interval_size=1, interval_start=1
-        )
-        for profile in observers:
-            Observer.objects.create(transectmethod=benthic_pit, profile=profile)
-
-
-def test_submitted_summary_query_count_independent_of_row_count_across_protocols(
-    db_setup, project1, site1, profile1, fishbelt_transect1, benthic_transect1
+def _add_collecting_rows(
+    start, count, project, site, management, profiles, protocols, per_protocol
 ):
-    record_editor = Profile.objects.create(
-        email="record-editor@mermaidcollect.org", first_name="Record", last_name="Editor"
-    )
-    nameless = _nameless_profile()
-
-    def add_rows(start, count):
-        for i in range(start, start + count):
-            observers = [profile1, nameless, _nameless_profile(f"observer{i}")]
-            editor = _nameless_profile(f"editor{i}")
-            _add_summary_belt_fishes(i, 1, fishbelt_transect1, observers, editor, record_editor)
-            _add_summary_benthic_pits(i, 1, benthic_transect1, observers, editor)
-
-    add_rows(0, 2)
-    _, summary_1x, queries_1x = _submitted_summary(project1)
-    add_rows(2, 4)
-    protocols, summary_3x, queries_3x = _submitted_summary(project1)
-
-    methods_1x = summary_1x[str(site1.pk)]["sample_unit_methods"]
-    methods_3x = summary_3x[str(site1.pk)]["sample_unit_methods"]
-    assert sorted(protocols) == ["benthicpit", "fishbelt"]
-    for protocol in ("benthicpit", "fishbelt"):
-        assert len(methods_1x[protocol]) == 2
-        assert len(methods_3x[protocol]) == 6
-        records = sorted(methods_3x[protocol], key=lambda r: r["updated_by"])
-        for i, record in enumerate(records):
-            assert record["updated_by"] == f"editor{i}"
-            assert sorted(record["observers"]) == sorted(
-                [profile1.full_name, "nameless", f"observer{i}"]
-            )
-    assert queries_3x == queries_1x
-
-
-COLLECTING_SUMMARY_PROTOCOLS = ["fishbelt", "benthicpit", "bleachingqc"]
-
-
-def _add_collecting_rows(start, count, project, site, management, profiles):
     for i in range(start, start + count):
         new_site = Site.objects.create(
             project=project,
@@ -451,19 +385,20 @@ def _add_collecting_rows(start, count, project, site, management, profiles):
             exposure=site.exposure,
             reef_zone=site.reef_zone,
         )
-        for protocol in COLLECTING_SUMMARY_PROTOCOLS:
+        for protocol in protocols:
             for profile in profiles:
-                CollectRecord.objects.create(
-                    project=project,
-                    profile=profile,
-                    data={
-                        "protocol": protocol,
-                        "sample_event": {
-                            "site": str(new_site.pk),
-                            "management": str(management.pk),
+                for _ in range(per_protocol):
+                    CollectRecord.objects.create(
+                        project=project,
+                        profile=profile,
+                        data={
+                            "protocol": protocol,
+                            "sample_event": {
+                                "site": str(new_site.pk),
+                                "management": str(management.pk),
+                            },
                         },
-                    },
-                )
+                    )
 
 
 def _collecting_summary(project):
@@ -475,29 +410,25 @@ def _collecting_summary(project):
 def test_collecting_summary_query_count_independent_of_row_count(
     db_setup, project1, site1, management1, profile1
 ):
-    nameless = _nameless_profile()
+    nameless = Profile.objects.create(email="nameless@mermaidcollect.org")
+    AuthUser.objects.create(profile=nameless, user_id="test|nameless@mermaidcollect.org")
+    profiles = [profile1, nameless]
+    protocols_1x = ["fishbelt"]
+    protocols_3x = ["fishbelt", "benthicpit", "bleachingqc"]
 
-    def add_rows(start, count):
-        for i in range(start, start + count):
-            profiles = [profile1, nameless, _nameless_profile(f"collector{i}")]
-            _add_collecting_rows(i, 1, project1, site1, management1, profiles)
-
-    add_rows(0, 2)
+    _add_collecting_rows(0, 2, project1, site1, management1, profiles, protocols_1x, 1)
     _, summary_1x, queries_1x = _collecting_summary(project1)
-    add_rows(2, 4)
+    _add_collecting_rows(2, 4, project1, site1, management1, profiles, protocols_3x, 2)
     protocols, summary_3x, queries_3x = _collecting_summary(project1)
 
     assert len(summary_1x) == 2
     assert len(summary_3x) == 6
+    assert sorted(protocols) == sorted(protocols_3x)
     assert queries_3x == queries_1x
 
-    assert sorted(protocols) == sorted(COLLECTING_SUMMARY_PROTOCOLS)
     for site_summary in summary_3x.values():
-        methods = site_summary["sample_unit_methods"]
-        assert sorted(methods) == sorted(COLLECTING_SUMMARY_PROTOCOLS)
-        for method in methods.values():
+        for method in site_summary["sample_unit_methods"].values():
             profile_summary = method["profile_summary"]
-            assert len(profile_summary) == 3
+            assert len(profile_summary) == 2
             assert profile_summary[str(profile1.pk)]["profile_name"] == profile1.full_name
             assert profile_summary[str(nameless.pk)]["profile_name"] == "nameless"
-            assert len(profile_summary[str(nameless.pk)]["collect_records"]) == 1

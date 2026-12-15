@@ -434,13 +434,10 @@ def _create_submitted_sample_unit_method_summary(model_cls, project):
         f"{sample_unit_name}__sample_event__site",
         f"{sample_unit_name}__sample_event__management",
         f"{sample_unit_name}__updated_by",
-    ).prefetch_related(
-        "observers__profile",
-        "observers__profile__authusers",
-        f"{sample_unit_name}__updated_by__authusers",
-    )
+    ).prefetch_related("observers__profile")
     queryset = queryset.filter(**qry_filter)
 
+    # full_name can COUNT the profile's authusers (nameless profiles); once per profile per protocol
     names = {}
 
     def profile_name(profile):
@@ -481,7 +478,7 @@ def _create_submitted_sample_unit_method_summary(model_cls, project):
     for site_id in summary:
         s = sorted(
             summary[site_id]["sample_unit_methods"][protocol],
-            key=lambda e: f'{e["label"]}:-:{e["sample_date"]}',
+            key=lambda e: f"{e['label']}:-:{e['sample_date']}",
         )
         summary[site_id]["sample_unit_methods"][protocol] = s
 
@@ -533,11 +530,8 @@ def create_collecting_summary(project):
     DEFAULT_MR_ID = "__null__"
     DEFAULT_OBSERVER_NAME = "unnamed observer"
     summary = {}
-    collect_records = (
-        CollectRecord.objects.select_related("profile")
-        .prefetch_related("profile__authusers")
-        .filter(project=project)
-    )
+    collect_records = CollectRecord.objects.select_related("profile").filter(project=project)
+    # full_name can COUNT the profile's authusers (nameless profiles); once per profile
     names = {}
 
     def profile_name(profile):
