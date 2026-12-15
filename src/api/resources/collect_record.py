@@ -31,8 +31,6 @@ from .base import BaseAPIFilterSet, BaseAPISerializer, BaseProjectApiViewSet
 from .mixins import CreateOrUpdateSerializerMixin
 
 logger = logging.getLogger(__name__)
-
-
 cr_permissions = [ProjectDataPermission & CollectRecordOwner]
 
 
@@ -207,7 +205,13 @@ class CollectRecordViewSet(BaseProjectApiViewSet):
 
         return Response(dict(missing_ids=missing_ids))
 
-    @action(detail=False, methods=["POST"], permission_classes=[ProjectDataAdminPermission])
+    # ProjectDataPermission adds the locked-project write guard; ProjectDataAdminPermission
+    # keeps ingest admin-only. Without the former, a CSV import writes to a locked project.
+    @action(
+        detail=False,
+        methods=["POST"],
+        permission_classes=[ProjectDataPermission & ProjectDataAdminPermission],
+    )
     def ingest(self, request, project_pk, *args, **kwargs):
         supported_content_types = (
             "application/csv",

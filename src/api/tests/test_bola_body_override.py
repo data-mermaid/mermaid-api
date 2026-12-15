@@ -136,6 +136,19 @@ def test_ingest_permission_passes_for_own_project(
     assert response.status_code != 403
 
 
+def test_ingest_rejected_on_locked_project(db_setup, api_client1, project1, project_profile1):
+    # CSV ingest must not write to a locked project, even for an admin.
+    project1.status = Project.LOCKED
+    project1.save()
+    url = reverse("collectrecords-ingest", args=[str(project1.pk)])
+    response = api_client1.post(
+        url,
+        {"file": _dummy_csv(), "protocol": "fishbelt", "project": str(project1.pk)},
+        format="multipart",
+    )
+    assert response.status_code == 403
+
+
 # 2236: project modify/delete via ?showall
 
 
