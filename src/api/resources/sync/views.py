@@ -432,6 +432,17 @@ def vw_pull(request):
         invalid_types = ", ".join(invalid_source_types)
         raise ValidationError(f"Invalid source types: {invalid_types}")
 
+    # A malformed request (missing project, non-integer last_revision) is a 400, not a
+    # denied source. check_permissions turns these ValueErrors into a 403, which a client
+    # can't tell apart from lost access -- and lost access means deleting local data -- so
+    # reject them here, before the permission pass. (Push keeps the 403 via check_permissions.)
+    for source_type, source_data in request_data.items():
+        src = _get_source(source_type)
+        try:
+            _get_required_parameters(request, source_data, src["required_filters"])
+        except ValueError as ve:
+            raise ValidationError(str(ve))
+
     permission_checks = check_permissions(request, request_data, source_types, method="GET")
 
     response_data = {}
@@ -440,14 +451,13 @@ def vw_pull(request):
         if code == 200:
             response_data[source_type] = _get_source_records(source_type, source_data, request)
         elif code in [401, 403]:
-            source_data["last_revision"] = None
-            response = _get_source_records(source_type, source_data, request)
-            record_ids = [rec["id"] for rec in response["updates"]]
-            record_ids.extend(rec["id"] for rec in response["deletes"])
-            response["updates"] = []
-            response["deletes"] = []
-            response["error"] = {"code": code, "record_ids": record_ids}
-            response_data[source_type] = response
+            # No record ids on denial: they let a non-member enumerate a project's records.
+            # Clients that lost access purge using the ids they already hold.
+            response_data[source_type] = {
+                "updates": [],
+                "deletes": [],
+                "error": {"code": code},
+            }
 
     return Response(response_data)
 

@@ -588,6 +588,14 @@ class BaseApiViewSet(MethodAuthenticationMixin, viewsets.ModelViewSet):
 
     def get_serializer_class_for_fields(self, serializer_class, fields):
         field_set = {f.strip() for f in fields.split(",") if f.strip()}
+        fields = tuple(sorted(field_set))
+
+        # The cache is shared by every viewset, so key it by serializer class too. Only
+        # validated field sets are cached, so a hit has already passed the checks below;
+        # look it up before get_fields() so a repeat request skips that work.
+        cache_key = (serializer_class, fields)
+        if cache_key in self._serializer_class_for_fields:
+            return self._serializer_class_for_fields[cache_key]
 
         # `fields` rebuilds the serializer from names the client picked, so it
         # would otherwise reach columns the serializer deliberately omits.
@@ -597,21 +605,14 @@ class BaseApiViewSet(MethodAuthenticationMixin, viewsets.ModelViewSet):
                 {"fields": f"Invalid field names: {', '.join(sorted(sensitive))}"}
             )
 
-        fields = tuple(sorted(field_set))
-
-        # Validate that all requested field names are known to this serializer.
-        valid_fields = set(serializer_class._declared_fields.keys())
-        model = getattr(getattr(serializer_class, "Meta", None), "model", None)
-        if model is not None:
-            valid_fields |= {f.name for f in model._meta.get_fields()}
+        # Security boundary: ?fields= may only name readable fields the serializer
+        # exposes, never arbitrary model columns.
+        valid_fields = {
+            name for name, field in serializer_class().get_fields().items() if not field.write_only
+        }
         invalid_fields = [f for f in fields if f not in valid_fields]
         if invalid_fields:
             raise ValidationError({"fields": f"Invalid field names: {', '.join(invalid_fields)}"})
-
-        # The cache is shared by every viewset, so key it by serializer class too.
-        cache_key = (serializer_class, fields)
-        if cache_key in self._serializer_class_for_fields:
-            return self._serializer_class_for_fields[cache_key]
 
         # Doing this because a simple copy.copy() doesn't work here.
         # Set fields and explicitly clear exclude to avoid DRF's assertion that
