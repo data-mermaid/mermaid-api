@@ -10,6 +10,7 @@ from rest_framework.exceptions import (
 from rest_framework.response import Response
 
 from api import utils
+from api.models import CollectRecord
 from api.permissions import get_project, invalidate_project, invalidate_project_profile
 from api.resources import (
     benthic_attribute,
@@ -264,7 +265,15 @@ def _update_source_record(source_type, serializer, record, request, force=False)
     vw_request.query_params["show_hidden"] = "true"
 
     record_id = record.get("id")
-    permission_checks = check_permissions(vw_request, {source_type: record}, [source_type])
+    # Pass the record's real method so check_permissions' collect-record ownership
+    # branch fires for the write. A malformed id makes CollectRecordOwner raise
+    # ParseError; turn it into a 400 so the batch continues.
+    try:
+        permission_checks = check_permissions(
+            vw_request, {source_type: record}, [source_type], method=get_request_method(record)
+        )
+    except ParseError as err:
+        return _error(400, err)
 
     code = permission_checks[source_type]["code"]
     data = permission_checks[source_type]["data"]
@@ -296,6 +305,10 @@ def _update_source_record(source_type, serializer, record, request, force=False)
             data = _get_serialized_record(viewset, profile_id, record_id)
         elif status_code == 418:  # other custom error output
             status_code = 409
+            data = errors
+        elif status_code in (401, 403):
+            # Return no record data: record_id is unscoped, so serializing it would
+            # leak another project's fields (e.g. email/role) on a denied cross-project push.
             data = errors
         else:
             data = _get_serialized_record(viewset, profile_id, record_id)
@@ -373,6 +386,16 @@ def check_permissions(request, data, source_types, method=False):
             permission_checks[source_type] = {"data": proj, "code": 403}
             continue
 
+        # Pass the record id for a collect-record write so CollectRecordOwner runs;
+        # without it that permission returned True for any member (card 2257, H8). POST
+        # is included because create falls back to updating an existing row. Only set it
+        # when the row exists: a stale id must fall through to apply_changes' 404, not a
+        # 403 the webapp reads as "whole project not syncable".
+        if source_type == COLLECT_RECORDS_SOURCE_TYPE and method in ("POST", "PUT", "DELETE"):
+            record_id = data[source_type].get("id")
+            if utils.is_uuid(record_id) and CollectRecord.objects.filter(id=record_id).exists():
+                params["collect_record_id"] = record_id
+
         view_request = create_view_request(request, method=method, data=params)
 
         vw = src["view"]()
@@ -405,6 +428,17 @@ def vw_pull(request):
         invalid_types = ", ".join(invalid_source_types)
         raise ValidationError(f"Invalid source types: {invalid_types}")
 
+    # A malformed request (missing project, non-integer last_revision) is a 400, not a
+    # denied source. check_permissions turns these ValueErrors into a 403, which a client
+    # can't tell apart from lost access -- and lost access means deleting local data -- so
+    # reject them here, before the permission pass. (Push keeps the 403 via check_permissions.)
+    for source_type, source_data in request_data.items():
+        src = _get_source(source_type)
+        try:
+            _get_required_parameters(request, source_data, src["required_filters"])
+        except ValueError as ve:
+            raise ValidationError(str(ve))
+
     permission_checks = check_permissions(request, request_data, source_types, method="GET")
 
     response_data = {}
@@ -413,14 +447,13 @@ def vw_pull(request):
         if code == 200:
             response_data[source_type] = _get_source_records(source_type, source_data, request)
         elif code in [401, 403]:
-            source_data["last_revision"] = None
-            response = _get_source_records(source_type, source_data, request)
-            record_ids = [rec["id"] for rec in response["updates"]]
-            record_ids.extend(rec["id"] for rec in response["deletes"])
-            response["updates"] = []
-            response["deletes"] = []
-            response["error"] = {"code": code, "record_ids": record_ids}
-            response_data[source_type] = response
+            # No record ids on denial: they let a non-member enumerate a project's records.
+            # Clients that lost access purge using the ids they already hold.
+            response_data[source_type] = {
+                "updates": [],
+                "deletes": [],
+                "error": {"code": code},
+            }
 
     return Response(response_data)
 
