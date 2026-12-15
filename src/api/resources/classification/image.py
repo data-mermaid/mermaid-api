@@ -3,7 +3,12 @@ from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
 from rest_framework import permissions, serializers, status
-from rest_framework.exceptions import MethodNotAllowed, NotFound, ValidationError
+from rest_framework.exceptions import (
+    MethodNotAllowed,
+    NotFound,
+    PermissionDenied,
+    ValidationError,
+)
 from rest_framework.response import Response
 
 from ...exceptions import check_uuid
@@ -256,6 +261,13 @@ class ImageViewSet(BaseProjectApiViewSet):
                 {"error": f"[{collect_record_id}] Collect record does not exist."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
+
+        # The image attaches to the collect record's project, which may differ from the
+        # URL project the lock permission checked, so re-check that project's lock here.
+        if not collect_record.project.is_open:
+            from ..project import LOCKED_PROJECT_WRITE_MSG
+
+            raise PermissionDenied(LOCKED_PROJECT_WRITE_MSG)
 
         if collect_record.protocol != BENTHICPQT_PROTOCOL:
             return Response(

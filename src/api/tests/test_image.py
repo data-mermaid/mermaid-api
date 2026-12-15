@@ -959,3 +959,29 @@ def test_image_write_blocked_on_locked_project(db_setup, api_client1, project1, 
     assert api_client1.patch(url, {"points": []}, format="json").status_code == 403
     assert api_client1.delete(url).status_code == 403
     assert Image.objects.filter(pk=image.pk).exists()
+
+
+def test_image_upload_blocked_when_collect_record_project_locked(
+    db_setup, api_client1, project1, project2, profile1, valid_benthic_pq_transect_collect_record
+):
+    # The permission layer checks the URL project's lock; create() also re-checks the
+    # collect record's own project, so a POST to an open URL project can't attach an
+    # image to a collect record in a locked project.
+    from api.models import Project, ProjectProfile
+
+    ProjectProfile.objects.create(project=project2, profile=profile1, role=ProjectProfile.ADMIN)
+    project1.status = Project.LOCKED  # collect record's project
+    project1.save()
+
+    with open("api/tests/data/test_image.jpg", "rb") as f:
+        img = SimpleUploadedFile(name="x.jpg", content=f.read(), content_type="image/jpeg")
+    url = reverse("image-list", kwargs={"project_pk": str(project2.pk)})
+    response = api_client1.post(
+        url,
+        {"image": img, "collect_record_id": str(valid_benthic_pq_transect_collect_record.pk)},
+        format="multipart",
+    )
+    assert response.status_code == 403
+    assert not Image.objects.filter(
+        collect_record_id=valid_benthic_pq_transect_collect_record.pk
+    ).exists()

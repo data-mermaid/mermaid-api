@@ -137,6 +137,26 @@ def test_admin_cannot_swap_member_profile_via_push_on_locked_project(
     assert pp.profile_id == profile2.pk
 
 
+def test_cannot_reassign_membership_to_another_project(
+    db_setup, api_client1, project1, project2, project_profile1, profile2
+):
+    # Moving a membership to another project is refused (so the locked-project guard
+    # can't be dodged by swapping project instead of profile). A body project that
+    # disagrees with the URL is already a 403 via the URL-authoritative guard;
+    # perform_update's reassignment check is the backstop behind it.
+    pp = ProjectProfile.objects.create(
+        project=project1, profile=profile2, role=ProjectProfile.COLLECTOR
+    )
+    response = api_client1.patch(
+        f"/v1/projects/{project1.pk}/project_profiles/{pp.pk}/",
+        {"project": str(project2.pk)},
+        format="json",
+    )
+    assert response.status_code in (400, 403)
+    pp.refresh_from_db()
+    assert pp.project_id == project1.pk
+
+
 def test_admin_cannot_unlock_locked_project_via_push(
     db_setup, api_client1, project1, project_profile1
 ):
