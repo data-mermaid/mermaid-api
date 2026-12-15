@@ -208,8 +208,8 @@ def test_list_positive_integer_validator_allow_zero(valid_bleaching_qc_collect_r
     assert lenient(record)[0].status == OK
 
 
-def _duplicate_groups(observations, key_paths):
-    validator = DuplicateValidator(list_path="data.obs", key_paths=key_paths)
+def _duplicate_groups(observations, key_paths, **kwargs):
+    validator = DuplicateValidator(list_path="data.obs", key_paths=key_paths, **kwargs)
     result = validator({"data": {"obs": observations}})
     if result.status == OK:
         return []
@@ -219,12 +219,12 @@ def _duplicate_groups(observations, key_paths):
 
 def test_duplicate_validator_skips_blank_rows():
     observations = [{"interval": v} for v in ["-", None, "", " - ", "-"]]
-    assert _duplicate_groups(observations, ["interval"]) == []
+    assert _duplicate_groups(observations, ["interval"], blank_values=("-",)) == []
 
 
 def test_duplicate_validator_blank_rows_do_not_hide_real_duplicates():
     observations = [{"interval": v} for v in ["-", 5, None, "5", "-"]]
-    assert _duplicate_groups(observations, ["interval"]) == [[1, 3]]
+    assert _duplicate_groups(observations, ["interval"], blank_values=("-",)) == [[1, 3]]
 
 
 def test_duplicate_validator_zero_is_a_value():
@@ -239,3 +239,41 @@ def test_duplicate_validator_partially_blank_rows_still_compared():
         {"attribute": None, "growth_form": None},
     ]
     assert _duplicate_groups(observations, ["attribute", "growth_form"]) == [[0, 1]]
+
+
+def test_duplicate_validator_blank_values_are_opt_in():
+    # "-" is a webapp placeholder only for interval protocols; elsewhere it is a value.
+    observations = [{"interval": "-"}, {"interval": "-"}]
+    assert _duplicate_groups(observations, ["interval"]) == [[0, 1]]
+
+
+@pytest.mark.parametrize(
+    "values",
+    [[5, 5.0], [5, "5.0"], [0.5, "0.50"], [0, 0.0], [" 5 ", 5]],
+)
+def test_duplicate_validator_compares_numbers_by_value(values):
+    observations = [{"interval": v} for v in values]
+    assert _duplicate_groups(observations, ["interval"]) == [[0, 1]]
+
+
+def test_duplicate_validator_distinct_numbers_not_duplicates():
+    observations = [{"interval": v} for v in [5, 5.5, "50", "abc", "ABC"]]
+    assert _duplicate_groups(observations, ["interval"]) == []
+
+
+def test_duplicate_validator_keys_do_not_collide_across_columns():
+    observations = [
+        {"attribute": "a:::b", "growth_form": ""},
+        {"attribute": "a", "growth_form": "b:::"},
+    ]
+    assert _duplicate_groups(observations, ["attribute", "growth_form"]) == []
+
+
+def test_duplicate_validator_missing_list_is_ok():
+    validator = DuplicateValidator(list_path="data.obs", key_paths=["interval"])
+    assert validator({"data": {}}).status == OK
+
+
+def test_all_equal_validator_missing_list_is_ok():
+    validator = AllEqualValidator(path="data.obs", ignore_keys=["id"])
+    assert validator({"data": {}}).status == OK
