@@ -284,8 +284,7 @@ class SampleUnitMethodEditMixin:
         detail=True,
         methods=["PUT"],
         # Converting a submitted sample unit back to a collect record is a data write,
-        # so gate it on the project being unlocked (the admin permission alone no longer
-        # blocks locked-project writes).
+        # so gate it on the project being unlocked.
         permission_classes=[ProjectNotLockedWritePermission & ProjectDataAdminPermission],
     )
     def edit(self, request, project_pk, pk):

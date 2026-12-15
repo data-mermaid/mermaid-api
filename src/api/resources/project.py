@@ -169,6 +169,13 @@ class ProjectSerializer(BaseProjectSerializer):
         return p
 
     def update(self, instance, validated_data):
+        # Unlocking is a staff action in the admin console, not an API write. The check
+        # lives here (not in the view) so it covers both REST and sync push, which saves
+        # project settings through this serializer. Locking still works: the instance is
+        # open while it is being locked.
+        if not instance.is_open:
+            raise exceptions.PermissionDenied(LOCKED_PROJECT_WRITE_MSG)
+
         request = self.context.get("request")
         profile = request.user.profile
 
@@ -313,9 +320,7 @@ def annotate_num_sample_units(qs):
     )
 
 
-LOCKED_PROJECT_WRITE_MSG = (
-    "This project is locked; unlock it from the admin console before editing."
-)
+LOCKED_PROJECT_WRITE_MSG = "This project is locked. Contact MERMAID support to unlock it."
 
 
 class ProjectViewSet(BaseApiViewSet):
@@ -329,20 +334,12 @@ class ProjectViewSet(BaseApiViewSet):
     filterset_class = ProjectFilterSet
     search_fields = ["$name", "$sites__country__name"]
 
-    def perform_update(self, serializer):
-        # Editing project settings (incl. unlocking) is blocked on a locked project;
-        # the permission class no longer blanket-blocks admin writes, so this is the
-        # enforcement point for the edit path.
-        instance = serializer.instance
-        if instance is not None and not instance.is_open:
-            raise exceptions.PermissionDenied(LOCKED_PROJECT_WRITE_MSG)
-        super().perform_update(serializer)
-
     def _assert_project_not_locked(self, project_pk):
-        # Custom data-write actions (find_replace) bypass perform_update, so they call
-        # this directly. The pk is a URL string or an already-resolved UUID; only a
-        # malformed string needs guarding -- skip it (not a locked project; rejected
-        # downstream) so the UUIDField lookup never raises a 500.
+        # Custom data-write actions (find_replace, transfer_sample_units) don't go
+        # through ProjectSerializer.update, so they call this directly. The pk is a URL
+        # string or an already-resolved UUID; only a malformed string needs guarding --
+        # skip it (not a locked project; rejected downstream) so the UUIDField lookup
+        # never raises a 500.
         if isinstance(project_pk, str) and not is_uuid(project_pk):
             return
         project = Project.objects.filter(pk=project_pk).first()
@@ -749,8 +746,9 @@ class ProjectViewSet(BaseApiViewSet):
         permission_classes=[ProjectDataAdminPermission],
     )
     def add_profile(self, request, pk, *args, **kwargs):
-        # Membership management stays available on a locked project (so staff can still
-        # add/remove members and change roles without unlocking), so no lock check here.
+        # Removing members and changing roles stay available on a locked project, but
+        # adding a member grants read access to private data, so that is blocked.
+        self._assert_project_not_locked(pk)
         email = normalize_email(request.data.get("email"))
         if not email:
             raise exceptions.ValidationError(detail={"email": "Email is required"})

@@ -37,17 +37,43 @@ def test_admin_can_edit_open_project(db_setup, api_client1, project1, project_pr
     assert project1.name == "renamed-open"
 
 
-def test_admin_can_add_profile_to_locked_project(db_setup, api_client1, project1, project_profile1):
-    # Membership management stays available on a locked project so staff can manage
-    # access without unlocking (card 2258 review).
+def test_admin_cannot_add_profile_to_locked_project(
+    db_setup, api_client1, project1, project_profile1
+):
+    # Adding a member grants read access to private data, so it is blocked on a locked
+    # project (unlike member removal and role changes, which stay allowed).
     project1.status = Project.LOCKED
     project1.save()
     url = reverse("project-add-profile", args=[str(project1.pk)])
     response = api_client1.post(url, {"email": "newperson@example.invalid"}, format="json")
-    assert response.status_code == 200
-    assert ProjectProfile.objects.filter(
+    assert response.status_code == 403
+    assert not ProjectProfile.objects.filter(
         project=project1, profile__email="newperson@example.invalid"
     ).exists()
+
+
+def test_admin_cannot_unlock_locked_project_via_push(
+    db_setup, api_client1, project1, project_profile1
+):
+    # Sync push saves project settings through ProjectSerializer, bypassing the view, so
+    # the lock check lives in the serializer. A push that would unlock must be refused.
+    project1.status = Project.LOCKED
+    project1.save()
+    payload = {
+        "projects": [
+            {
+                "id": str(project1.pk),
+                "name": project1.name,
+                "status": Project.OPEN,
+                "_last_revision_num": 1,
+            }
+        ]
+    }
+    response = api_client1.post("/v1/push/?force=true", payload, format="json")
+    assert response.status_code == 200
+    assert response.json()["projects"][0]["status_code"] == 403
+    project1.refresh_from_db()
+    assert project1.status == Project.LOCKED
 
 
 def test_admin_can_remove_member_on_locked_project(

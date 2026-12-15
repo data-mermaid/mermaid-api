@@ -313,6 +313,10 @@ def _update_source_record(source_type, serializer, record, request, force=False)
             data = _get_serialized_record(viewset, profile_id, record_id)
 
         return {"status_code": status_code, "message": msg, "data": data}
+    except (PermissionDenied, NotAuthenticated) as err:
+        # e.g. ProjectSerializer.update refusing a write to a locked project: surface it
+        # as that record's 403/401, not a 500 that fails the whole batch.
+        return _error(err.status_code, err)
     except Exception as err:
         print(err)
         return _error(500, err)
