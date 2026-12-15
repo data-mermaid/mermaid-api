@@ -34,11 +34,9 @@ class ProfileViewSet(BaseApiViewSet):
     queryset = Profile.objects.all()
     permission_classes = [UnauthenticatedReadOnlyPermission]
     filterset_class = ProfileFilterSet
-    search_fields = [
-        "^email",
-        "^first_name",
-        "^last_name",
-    ]
+    # No search_fields: prefix search on email/first_name/last_name let any signed-in user
+    # harvest names and emails by extending a prefix. The add-user lookup uses the exact
+    # `?email=` filter instead (ProfileFilterSet).
 
     def create(self, request):
         raise MethodNotAllowed("POST")
