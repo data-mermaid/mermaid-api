@@ -1,7 +1,8 @@
 import pytest
 from django.urls import reverse
+from rest_framework.exceptions import NotFound
 
-from api.models import BeltFish, Project, ProjectProfile
+from api.models import FISHBELT_PROTOCOL, BeltFish, Project, ProjectProfile
 
 
 @pytest.fixture
@@ -102,3 +103,21 @@ def test_edit_ignores_readonly_owner(
     response = api_client1.put(url, {"owner": str(profile2.pk)}, format="json")
     assert response.status_code == 200
     assert CollectRecord.objects.get(pk=response.json()["id"]).profile_id == profile1.pk
+
+
+def test_edit_transect_method_concurrent_delete_404s(
+    belt_fish_project, belt_fish1, profile1, profile1_request
+):
+    # Row deleted between the caller's get_object() and the FOR UPDATE re-select:
+    # 404 (NotFound), not an uncaught DoesNotExist (500).
+    from api.resources.sampleunitmethods.beltfishmethod import BeltFishMethodSerializer
+    from api.utils import Testing
+    from api.utils.sample_unit_methods import edit_transect_method
+
+    with Testing():
+        stale = belt_fish1
+        BeltFish.objects.filter(pk=belt_fish1.pk).delete()
+        with pytest.raises(NotFound):
+            edit_transect_method(
+                BeltFishMethodSerializer, profile1, profile1_request, stale, FISHBELT_PROTOCOL
+            )
