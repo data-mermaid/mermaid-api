@@ -76,3 +76,29 @@ def test_edit_ignores_owner_who_is_not_a_project_member(
     response = api_client1.put(url, {"owner": str(profile3.pk)}, format="json")
     assert response.status_code == 200
     assert CollectRecord.objects.get(pk=response.json()["id"]).profile_id == profile1.pk
+
+
+def test_edit_ignores_readonly_owner(
+    db_setup,
+    api_client1,
+    project1,
+    project_profile1,
+    profile1,
+    profile2,
+    belt_fish1,
+    belt_fish_project,
+):
+    # A read-only member cannot resubmit, so assigning the record to one falls back to
+    # the caller rather than stranding it.
+    from api.models import CollectRecord
+
+    ProjectProfile.objects.update_or_create(
+        project=project1, profile=profile2, defaults={"role": ProjectProfile.READONLY}
+    )
+    url = reverse(
+        "beltfishtransectmethod-edit",
+        kwargs={"project_pk": str(project1.pk), "pk": str(belt_fish1.pk)},
+    )
+    response = api_client1.put(url, {"owner": str(profile2.pk)}, format="json")
+    assert response.status_code == 200
+    assert CollectRecord.objects.get(pk=response.json()["id"]).profile_id == profile1.pk

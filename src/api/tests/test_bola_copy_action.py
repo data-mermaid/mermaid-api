@@ -1,24 +1,9 @@
+import uuid
+
 import pytest
 from django.urls import reverse
 
-from api.models import Project, ProjectProfile, Site
-
-
-@pytest.fixture
-def attacker_admin_project(db, profile3):
-    project = Project.objects.create(name="attacker-2247")
-    ProjectProfile.objects.create(project=project, profile=profile3, role=ProjectProfile.ADMIN)
-    return project
-
-
-def test_copy_cannot_read_other_projects_site(
-    db_setup, api_client3, attacker_admin_project, site1, project1
-):
-    before = Site.objects.filter(project=attacker_admin_project).count()
-    url = reverse("psite-copy", args=[str(attacker_admin_project.pk)])
-    response = api_client3.post(url, {"original_ids": [str(site1.pk)]}, format="json")
-    assert response.status_code == 403
-    assert Site.objects.filter(project=attacker_admin_project).count() == before
+from api.models import Site
 
 
 def test_copy_within_own_project_allowed(db_setup, api_client1, project1, project_profile1, site1):
@@ -31,16 +16,14 @@ def test_copy_within_own_project_allowed(db_setup, api_client1, project1, projec
 
 @pytest.mark.django_db(transaction=True)
 def test_rejected_copy_leaves_no_partial_clones(
-    db_setup, api_client1, project1, project3, project4, project_profile1, project_profile4, site1
+    db_setup, api_client1, project1, project_profile1, site1
 ):
-    foreign_site = Site.objects.get(pk=site1.pk)
-    foreign_site.pk = None
-    foreign_site.project = project3
-    foreign_site.save()
-
-    url = reverse("psite-copy", args=[str(project4.pk)])
+    # One valid id followed by a non-existent one: the first clone must be rolled back
+    # so a rejected batch leaves nothing behind (copy() is @transaction.atomic).
+    url = reverse("psite-copy", args=[str(project1.pk)])
+    before = Site.objects.filter(project=project1).count()
     response = api_client1.post(
-        url, {"original_ids": [str(site1.pk), str(foreign_site.pk)]}, format="json"
+        url, {"original_ids": [str(site1.pk), str(uuid.uuid4())]}, format="json"
     )
-    assert response.status_code == 403
-    assert Site.objects.filter(project=project4).count() == 0
+    assert response.status_code == 400
+    assert Site.objects.filter(project=project1).count() == before

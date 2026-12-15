@@ -1,4 +1,10 @@
-from api.models import BLEACHING_STATUS_CHOICES, BLEACHING_STATUS_KEYS, Project
+from api.models import (
+    BLEACHING_STATUS_CHOICES,
+    BLEACHING_STATUS_KEYS,
+    BLEACHINGQC_STATUS_KEYS,
+    ObsColoniesBleached,
+    Project,
+)
 
 DATA_POLICIES = dict(Project.DATA_POLICIES)
 BLEACHING_STATUS_LABELS = dict(BLEACHING_STATUS_CHOICES)
@@ -145,6 +151,17 @@ def to_bleaching_percents(value, field, row, serializer_instance):
     return {
         (BLEACHING_STATUS_LABELS[status] if display else key): value.get(key)
         for status, key in BLEACHING_STATUS_KEYS
+    }
+
+
+def to_bleachingqc_percents(value, field, row, serializer_instance):
+    value = value or {}
+    display = getattr(serializer_instance, "show_display_fields", False)
+    return {
+        (
+            ObsColoniesBleached._meta.get_field(count_field).verbose_name if display else key
+        ): value.get(key)
+        for key, count_field in BLEACHINGQC_STATUS_KEYS
     }
 
 
