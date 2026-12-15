@@ -1,8 +1,8 @@
-import uuid
-
 from django.utils.translation import gettext as _
 from rest_framework import status
 from rest_framework.exceptions import APIException, ParseError
+
+from .utils import to_uuid
 
 
 class UnknownProtocolError(Exception):
@@ -26,10 +26,7 @@ class Auth0ServiceUnavailable(APIException):
 
 
 def check_uuid(pk):
-    if isinstance(pk, uuid.UUID):
-        return pk
-    try:
-        uuid.UUID(pk)
-        return pk
-    except (ValueError, TypeError, AttributeError):
+    """Return pk unchanged if it is a valid UUID, otherwise raise ParseError."""
+    if to_uuid(pk) is None:
         raise ParseError(detail=_("'%(value)s' is not a valid uuid") % {"value": pk})
+    return pk
