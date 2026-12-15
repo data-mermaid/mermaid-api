@@ -35,3 +35,13 @@ def test_fields_param_rejects_write_only_field(db_setup, api_client1, project1, 
     url = reverse("psite-list", kwargs=dict(project_pk=project1.pk))
     response = api_client1.get(url, {"fields": "id,ignore_duplicate_warning"}, format="json")
     assert response.status_code == 400
+
+
+def test_search_param_does_not_narrow_profiles(db_setup, api_client3, profile1, profile2):
+    # search_fields was removed so ?search= can no longer be used to harvest names/emails
+    # by extending a prefix. A search matching one profile must not filter the others out.
+    url = reverse("profile-list")
+    baseline = len(_rows(api_client3.get(url, format="json")))
+    assert baseline >= 2
+    searched = len(_rows(api_client3.get(url, {"search": profile1.email}, format="json")))
+    assert searched == baseline

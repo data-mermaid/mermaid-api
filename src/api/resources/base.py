@@ -587,6 +587,14 @@ class BaseApiViewSet(MethodAuthenticationMixin, viewsets.ModelViewSet):
 
     def get_serializer_class_for_fields(self, serializer_class, fields):
         field_set = {f.strip() for f in fields.split(",") if f.strip()}
+        fields = tuple(sorted(field_set))
+
+        # The cache is shared by every viewset, so key it by serializer class too. Only
+        # validated field sets are cached, so a hit has already passed the checks below;
+        # look it up before get_fields() so a repeat request skips that work.
+        cache_key = (serializer_class, fields)
+        if cache_key in self._serializer_class_for_fields:
+            return self._serializer_class_for_fields[cache_key]
 
         # `fields` rebuilds the serializer from names the client picked, so it
         # would otherwise reach columns the serializer deliberately omits.
@@ -596,8 +604,6 @@ class BaseApiViewSet(MethodAuthenticationMixin, viewsets.ModelViewSet):
                 {"fields": f"Invalid field names: {', '.join(sorted(sensitive))}"}
             )
 
-        fields = tuple(sorted(field_set))
-
         # Security boundary: ?fields= may only name readable fields the serializer
         # exposes, never arbitrary model columns.
         valid_fields = {
@@ -606,11 +612,6 @@ class BaseApiViewSet(MethodAuthenticationMixin, viewsets.ModelViewSet):
         invalid_fields = [f for f in fields if f not in valid_fields]
         if invalid_fields:
             raise ValidationError({"fields": f"Invalid field names: {', '.join(invalid_fields)}"})
-
-        # The cache is shared by every viewset, so key it by serializer class too.
-        cache_key = (serializer_class, fields)
-        if cache_key in self._serializer_class_for_fields:
-            return self._serializer_class_for_fields[cache_key]
 
         # Doing this because a simple copy.copy() doesn't work here.
         # Set fields and explicitly clear exclude to avoid DRF's assertion that
