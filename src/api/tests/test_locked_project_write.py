@@ -1,3 +1,5 @@
+import uuid
+
 from django.urls import reverse
 
 from api.models import Project, ProjectProfile, Site
@@ -50,6 +52,43 @@ def test_admin_cannot_add_profile_to_locked_project(
     assert not ProjectProfile.objects.filter(
         project=project1, profile__email="newperson@example.invalid"
     ).exists()
+
+
+def test_admin_cannot_create_project_profile_rest_on_locked_project(
+    db_setup, api_client1, project1, project_profile1, profile2
+):
+    # The project_profiles create endpoint is the sibling of the add_profile action; it
+    # also grants read access, so it must be blocked on a locked project too.
+    project1.status = Project.LOCKED
+    project1.save()
+    response = api_client1.post(
+        f"/v1/projects/{project1.pk}/project_profiles/",
+        {"project": str(project1.pk), "profile": str(profile2.pk), "role": ProjectProfile.READONLY},
+        format="json",
+    )
+    assert response.status_code == 403
+    assert not ProjectProfile.objects.filter(project=project1, profile=profile2).exists()
+
+
+def test_admin_cannot_create_project_profile_via_push(
+    db_setup, api_client1, project1, project_profile1, profile2
+):
+    project1.status = Project.LOCKED
+    project1.save()
+    payload = {
+        "project_profiles": [
+            {
+                "id": str(uuid.uuid4()),
+                "project": str(project1.pk),
+                "profile": str(profile2.pk),
+                "role": ProjectProfile.READONLY,
+            }
+        ]
+    }
+    response = api_client1.post("/v1/push/", payload, format="json")
+    assert response.status_code == 200
+    assert response.json()["project_profiles"][0]["status_code"] == 403
+    assert not ProjectProfile.objects.filter(project=project1, profile=profile2).exists()
 
 
 def test_admin_cannot_unlock_locked_project_via_push(

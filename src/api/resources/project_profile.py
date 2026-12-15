@@ -2,7 +2,7 @@ from django.db import transaction
 from django.db.models import Count, OuterRef, Subquery
 from django.db.models.functions import Coalesce
 from rest_framework import permissions, serializers
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import PermissionDenied, ValidationError
 
 from ..models import CollectRecord, ProjectProfile
 from ..permissions import (
@@ -27,6 +27,17 @@ class ProjectProfileSerializer(BaseAPISerializer):
     class Meta:
         model = ProjectProfile
         exclude = []
+
+    def create(self, validated_data):
+        # Adding a member grants read access to private data, so block it on a locked
+        # project (REST create and sync push both save through here). This mirrors the
+        # guard on the project-add-profile action; removal/role changes stay allowed.
+        project = validated_data.get("project")
+        if project is not None and not project.is_open:
+            from .project import LOCKED_PROJECT_WRITE_MSG
+
+            raise PermissionDenied(LOCKED_PROJECT_WRITE_MSG)
+        return super().create(validated_data)
 
     def get_num_active_sample_units(self, obj):
         # Annotated by ProjectProfileViewSet; count() for other instances.
