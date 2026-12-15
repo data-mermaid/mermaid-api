@@ -226,3 +226,45 @@ def test_push_stale_collect_record_delete_returns_404_not_403(
     response = api_client1.post("/v1/push/", payload, format="json")
     assert response.status_code == 200
     assert response.json()["collect_records"][0]["status_code"] == 404
+
+
+def test_push_post_cannot_update_other_members_collect_record(
+    db_setup, api_client3, project1, profile1, profile3, collect_record1
+):
+    # A POST (no _last_revision_num) falls back to update when the id exists, so the
+    # owner check must fire for POST too: a collector editing another member's record
+    # is refused, not silently updated (card 2257).
+    ProjectProfile.objects.create(project=project1, profile=profile3, role=ProjectProfile.COLLECTOR)
+    payload = {
+        "collect_records": [
+            {
+                "id": str(collect_record1.pk),
+                "project": str(project1.pk),
+                "profile": str(profile1.pk),
+                "data": {},
+            }
+        ]
+    }
+    response = api_client3.post("/v1/push/", payload, format="json")
+    assert response.status_code == 200
+    assert response.json()["collect_records"][0]["status_code"] == 403
+
+
+def test_push_post_owner_can_retry_create_of_own_collect_record(
+    db_setup, api_client1, project1, profile1, collect_record1
+):
+    # Retrying a create (POST, no _last_revision_num) of your own existing record still
+    # works -- the owner check passes for the owner.
+    payload = {
+        "collect_records": [
+            {
+                "id": str(collect_record1.pk),
+                "project": str(project1.pk),
+                "profile": str(profile1.pk),
+                "data": {},
+            }
+        ]
+    }
+    response = api_client1.post("/v1/push/", payload, format="json")
+    assert response.status_code == 200
+    assert response.json()["collect_records"][0]["status_code"] in (200, 201)

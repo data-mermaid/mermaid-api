@@ -174,21 +174,17 @@ def apply_changes(request, serializer, record, force=False):
                 f"{model_class._meta.model_name.capitalize()} with id {record_id} does not exist",
             )
 
-        # Refuse to update a record that belongs to a different project than the one
-        # the push was authorized against, and refuse to move it to another project
-        # (card 2257). Checked before the conflict check below: a 409 returned first
-        # would make _update_source_record serialize the other project's record by
-        # its unscoped id and leak its fields (e.g. email/role).
+        # Refuse to update or move a record belonging to another project (card 2257).
+        # Before the conflict check: a 409 first would serialize that record by its
+        # unscoped id and leak its fields (e.g. email/role).
         if _wrong_project(instance, record, model_class, record_id):
             return 403, "Forbidden", "Record belongs to a different project"
 
         status_code = 200
     else:
-        # POST path. CreateOrUpdateSerializerMixin.create silently falls back to an
-        # update when the id already exists, so apply the same cross-project guard
-        # here (card 2257); otherwise a POST carrying another project's record id
-        # would overwrite and reassign it. A matching-project id is an authorized
-        # same-owner retry, and a missing row is a genuine create - both proceed.
+        # POST path. CreateOrUpdateSerializerMixin.create falls back to update when the
+        # id exists, so apply the cross-project guard here too (card 2257). Same-project
+        # id is an authorized retry and a missing row is a genuine create - both proceed.
         existing = model_class.objects.filter(pk=record_id).first()
         if existing is not None and _wrong_project(existing, record, model_class, record_id):
             return 403, "Forbidden", "Record belongs to a different project"

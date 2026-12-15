@@ -265,11 +265,9 @@ def _update_source_record(source_type, serializer, record, request, force=False)
     vw_request.query_params["show_hidden"] = "true"
 
     record_id = record.get("id")
-    # Pass the record's real method so the collect-record ownership branch in
-    # check_permissions fires for PUT/DELETE (project-level method guards already saw
-    # the right method via vw_request, so this does not change their outcome). A
-    # malformed id makes CollectRecordOwner raise ParseError; turn it into a 400 so
-    # the batch continues.
+    # Pass the record's real method so check_permissions' collect-record ownership
+    # branch fires for the write. A malformed id makes CollectRecordOwner raise
+    # ParseError; turn it into a 400 so the batch continues.
     try:
         permission_checks = check_permissions(
             vw_request, {source_type: record}, [source_type], method=get_request_method(record)
@@ -392,15 +390,12 @@ def check_permissions(request, data, source_types, method=False):
             permission_checks[source_type] = {"data": proj, "code": 403}
             continue
 
-        # For a collect-record update/delete, pass the record id so CollectRecordOwner
-        # runs. Without it the check carried no id and that permission returned True
-        # unconditionally, letting any member edit/delete another member's collect
-        # record (card 2257, H8). CollectRecordOwner checks ownership, not role, so a
-        # read-only member working on their own collect records is unchanged.
-        # Only enforce it when the record still exists: a stale id (deleted on another
-        # device) must fall through to apply_changes' 404, not a 403 that the webapp
-        # reads as "whole project not syncable".
-        if source_type == COLLECT_RECORDS_SOURCE_TYPE and method in ("PUT", "DELETE"):
+        # Pass the record id for a collect-record write so CollectRecordOwner runs;
+        # without it that permission returned True for any member (card 2257, H8). POST
+        # is included because create falls back to updating an existing row. Only set it
+        # when the row exists: a stale id must fall through to apply_changes' 404, not a
+        # 403 the webapp reads as "whole project not syncable".
+        if source_type == COLLECT_RECORDS_SOURCE_TYPE and method in ("POST", "PUT", "DELETE"):
             record_id = data[source_type].get("id")
             if utils.is_uuid(record_id) and CollectRecord.objects.filter(id=record_id).exists():
                 params["collect_record_id"] = record_id
