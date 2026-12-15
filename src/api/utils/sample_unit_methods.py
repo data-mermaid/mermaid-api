@@ -3,7 +3,8 @@ import uuid
 from django.db import transaction
 
 from ..mocks import MockRequest
-from ..models import AuditRecord
+from ..models import AuditRecord, Project
+from .related import defer_project_save, defer_project_updated_on
 
 
 def get_project(obj, keys):
@@ -12,6 +13,27 @@ def get_project(obj, keys):
 
     new_obj = getattr(obj, keys[0])
     return get_project(new_obj, keys[1:])
+
+
+def lock_project(instance):
+    """
+    Lock and return the project of `instance` (call inside transaction.atomic).
+
+    Queue this instance with defer_project_save: the deferred save writes the
+    whole row, so it must hold the row lock from read to save, or it could
+    revert a project update that commits in between.
+
+    FOR NO KEY UPDATE still serializes full-row project saves, but unlike
+    FOR UPDATE it doesn't block inserts/updates of rows with an FK to project
+    (collect records, sites, project profiles...) while it is held.
+
+    Lock the sample unit method row before calling this, so every path takes
+    the locks in the same order (sample unit method, then project) and can't
+    deadlock with another.
+    """
+    keys = instance.project_lookup.split("__")
+    project_id = getattr(get_project(instance, keys[:-1]), f"{keys[-1]}_id")
+    return Project.objects.select_for_update(no_key=True).get(pk=project_id)
 
 
 def add_protected_data(instance, k, v):
@@ -75,11 +97,16 @@ def create_audit_record(profile, event_type, record):
 @transaction.atomic
 def edit_transect_method(serializer_class, collect_record_owner, request, instance, protocol):
     # `instance` is already looked up and project-scoped by the caller (the edit action
-    # uses limit_to_project + get_object), so this is just the conversion.
-    collect_record = transect_method_to_collect_record(
-        serializer_class, instance, collect_record_owner, protocol
-    )
-    create_audit_record(request.user.profile, AuditRecord.EDIT_RECORD_EVENT_TYPE, instance)
-    instance.delete()
+    # uses limit_to_project + get_object). Re-select it FOR UPDATE and lock the project
+    # after, same order as perform_destroy, so concurrent edits/deletes can't deadlock.
+    instance = type(instance).objects.select_for_update().get(pk=instance.pk)
+    # Save the project once, not once per cascaded observation/observer row.
+    with defer_project_updated_on():
+        defer_project_save(lock_project(instance))
+        collect_record = transect_method_to_collect_record(
+            serializer_class, instance, collect_record_owner, protocol
+        )
+        create_audit_record(request.user.profile, AuditRecord.EDIT_RECORD_EVENT_TYPE, instance)
+        instance.delete()
 
     return collect_record
