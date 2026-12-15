@@ -405,6 +405,17 @@ def vw_pull(request):
         invalid_types = ", ".join(invalid_source_types)
         raise ValidationError(f"Invalid source types: {invalid_types}")
 
+    # A malformed request (missing project, non-integer last_revision) is a 400, not a
+    # denied source. check_permissions turns these ValueErrors into a 403, which a client
+    # can't tell apart from lost access -- and lost access means deleting local data -- so
+    # reject them here, before the permission pass. (Push keeps the 403 via check_permissions.)
+    for source_type, source_data in request_data.items():
+        src = _get_source(source_type)
+        try:
+            _get_required_parameters(request, source_data, src["required_filters"])
+        except ValueError as ve:
+            raise ValidationError(str(ve))
+
     permission_checks = check_permissions(request, request_data, source_types, method="GET")
 
     response_data = {}
