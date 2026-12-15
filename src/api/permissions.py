@@ -224,7 +224,9 @@ class ProjectDataPermission(permissions.BasePermission):
         pp = get_project_profile(project, user.profile, request=request)
         if pp is None:
             return False
-        return True
+        if request.method in permissions.SAFE_METHODS:
+            return True
+        return project.is_open and pp.is_collector
 
 
 class ProjectDataReadOnlyPermission(ProjectDataPermission):
