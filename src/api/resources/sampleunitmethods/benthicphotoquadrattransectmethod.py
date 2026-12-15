@@ -1,7 +1,6 @@
 from collections import defaultdict
 
 from django_filters import BaseInFilter, RangeFilter
-from rest_framework.exceptions import NotFound
 from rest_framework.serializers import ListSerializer, SerializerMethodField
 
 from ...models import (
@@ -137,27 +136,15 @@ class BenthicPhotoQuadratTransectMethodView(SampleUnitMethodEditMixin, BaseProje
             qs = qs.prefetch_related(*prefetches)
         return qs
 
-    def edit_sample_unit(self, request, pk, project_pk):
-        model = self.get_queryset().model
-        # Scope to the URL project so a record from another project cannot be read
-        # or edited by its id alone (BOLA, card 2246).
-        bpqt_record = self.get_queryset().get_or_none(pk=pk, **{model.project_lookup: project_pk})
-        if bpqt_record is None:
-            raise NotFound(f"[{pk}] Benthic PQT record not found.")
-
-        image_classification = bpqt_record.image_classification
-        cr = super().edit_sample_unit(request, pk, project_pk)
+    def edit_sample_unit(self, request, instance, project_pk):
+        # `instance` is already project-scoped by the edit action, so no second lookup.
+        image_classification = bool(instance.image_classification)
+        cr = super().edit_sample_unit(request, instance, project_pk)
         if image_classification:
-            image_classification = True
-
-            # Observations aren't needed for image classification
-            # collect records.
-            obs_key_fields = cr.obs_keys
-            for obs_key_field in obs_key_fields:
+            # Observations aren't needed for image classification collect records.
+            for obs_key_field in cr.obs_keys:
                 if obs_key_field in cr.data:
                     cr.data.pop(obs_key_field)
-        else:
-            image_classification = False
 
         cr.data["image_classification"] = image_classification
 

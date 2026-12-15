@@ -2,7 +2,6 @@ import sys
 import warnings
 
 from django.conf import settings
-from django.core.exceptions import ObjectDoesNotExist
 from django.db import IntegrityError, transaction
 from django.db.models import ProtectedError, Q
 from django.template.defaultfilters import pluralize
@@ -225,7 +224,7 @@ class OrFilterSetMixin:
 
 
 class SampleUnitMethodEditMixin:
-    def edit_sample_unit(self, request, pk, project_pk):
+    def edit_sample_unit(self, request, instance, project_pk):
         # `owner` is a Profile id. Accept it only for a collector/admin of the URL
         # project; otherwise (incl. a read-only member) the record goes to the caller,
         # so it is not assigned to someone who cannot resubmit it.
@@ -243,12 +242,12 @@ class SampleUnitMethodEditMixin:
             )
         collect_record_owner = owner_pp.profile if owner_pp else request.user.profile
 
-        model = self.get_queryset().model
+        model = type(instance)
         if hasattr(model, "protocol") is False:
             raise ValueError("Unsupported model")
 
         return edit_transect_method(
-            self.serializer_class, collect_record_owner, request, pk, model.protocol, project_pk
+            self.serializer_class, collect_record_owner, request, instance, model.protocol
         )
 
     # Submitted data changes only via /edit/ -> collect record -> submit, so that
@@ -287,15 +286,14 @@ class SampleUnitMethodEditMixin:
     @transaction.atomic
     @action(detail=True, methods=["PUT"], permission_classes=[ProjectDataAdminPermission])
     def edit(self, request, project_pk, pk):
-        try:
-            collect_record = self.edit_sample_unit(request, pk, project_pk)
-            post_edit.send(sender=collect_record.__class__, instance=collect_record)
-
-            return Response({"id": str(collect_record.pk)})
-        except ObjectDoesNotExist:
-            return Response(
-                f"{self.get_queryset().model.__name__} with id {pk} not found", status=404
-            )
+        # Look the record up once, project-scoped, exactly like destroy/retrieve: a
+        # record from another project 404s here (BOLA, card 2246) and the instance is
+        # threaded down instead of being re-fetched and re-scoped in each layer.
+        self.limit_to_project(request, project_pk=project_pk)
+        instance = self.get_object()
+        collect_record = self.edit_sample_unit(request, instance, project_pk)
+        post_edit.send(sender=collect_record.__class__, instance=collect_record)
+        return Response({"id": str(collect_record.pk)})
 
 
 class CopyRecordsMixin:

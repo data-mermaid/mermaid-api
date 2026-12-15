@@ -73,12 +73,9 @@ def create_audit_record(profile, event_type, record):
 
 
 @transaction.atomic
-def edit_transect_method(serializer_class, collect_record_owner, request, pk, protocol, project_pk):
-    model = serializer_class.Meta.model
-    # Scope the lookup to the URL project. Without this an admin of any one project
-    # could edit (and so delete) another project's submitted method by its id
-    # alone (BOLA, card 2246). A cross-project id raises DoesNotExist -> 404.
-    instance = model.objects.get(id=pk, **{model.project_lookup: project_pk})
+def edit_transect_method(serializer_class, collect_record_owner, request, instance, protocol):
+    # `instance` is already looked up and project-scoped by the caller (the edit action
+    # uses limit_to_project + get_object), so this is just the conversion.
     collect_record = transect_method_to_collect_record(
         serializer_class, instance, collect_record_owner, protocol
     )
