@@ -43,14 +43,25 @@ class ProjectProfileSerializer(BaseAPISerializer):
 
     def create(self, validated_data):
         # Adding a member grants read access to private data, so block it on a locked
-        # project (REST create and sync push both save through here). This mirrors the
-        # guard on the project-add-profile action; removal/role changes stay allowed.
+        # project; removal/role changes stay allowed.
         project = validated_data.get("project")
         if project is not None and not project.is_open:
             from .project import LOCKED_PROJECT_WRITE_MSG
 
             raise PermissionDenied(LOCKED_PROJECT_WRITE_MSG)
         return super().create(validated_data)
+
+    def update(self, instance, validated_data):
+        # Swapping `profile` on an existing membership adds a different person (same read
+        # access as a create), so block that on a locked project too; role changes stay.
+        new_profile = validated_data.get("profile")
+        if new_profile is not None and new_profile.pk != instance.profile_id:
+            project = validated_data.get("project") or instance.project
+            if not project.is_open:
+                from .project import LOCKED_PROJECT_WRITE_MSG
+
+                raise PermissionDenied(LOCKED_PROJECT_WRITE_MSG)
+        return super().update(instance, validated_data)
 
     def get_num_active_sample_units(self, obj):
         # Annotated by ProjectProfileViewSet; count() for other instances.

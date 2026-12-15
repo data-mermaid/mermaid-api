@@ -91,6 +91,52 @@ def test_admin_cannot_create_project_profile_via_push(
     assert not ProjectProfile.objects.filter(project=project1, profile=profile2).exists()
 
 
+def test_admin_cannot_swap_member_profile_rest_on_locked_project(
+    db_setup, api_client1, project1, project_profile1, profile2, profile3
+):
+    # Changing `profile` on an existing membership swaps in a new person (new read
+    # access), so block it on a locked project; role changes stay allowed.
+    pp = ProjectProfile.objects.create(
+        project=project1, profile=profile2, role=ProjectProfile.COLLECTOR
+    )
+    project1.status = Project.LOCKED
+    project1.save()
+    response = api_client1.patch(
+        f"/v1/projects/{project1.pk}/project_profiles/{pp.pk}/",
+        {"profile": str(profile3.pk)},
+        format="json",
+    )
+    assert response.status_code == 403
+    pp.refresh_from_db()
+    assert pp.profile_id == profile2.pk
+
+
+def test_admin_cannot_swap_member_profile_via_push_on_locked_project(
+    db_setup, api_client1, project1, project_profile1, profile2, profile3
+):
+    pp = ProjectProfile.objects.create(
+        project=project1, profile=profile2, role=ProjectProfile.COLLECTOR
+    )
+    project1.status = Project.LOCKED
+    project1.save()
+    payload = {
+        "project_profiles": [
+            {
+                "id": str(pp.pk),
+                "project": str(project1.pk),
+                "profile": str(profile3.pk),
+                "role": ProjectProfile.COLLECTOR,
+                "_last_revision_num": 1,
+            }
+        ]
+    }
+    response = api_client1.post("/v1/push/?force=true", payload, format="json")
+    assert response.status_code == 200
+    assert response.json()["project_profiles"][0]["status_code"] == 403
+    pp.refresh_from_db()
+    assert pp.profile_id == profile2.pk
+
+
 def test_admin_cannot_unlock_locked_project_via_push(
     db_setup, api_client1, project1, project_profile1
 ):
@@ -110,7 +156,11 @@ def test_admin_cannot_unlock_locked_project_via_push(
     }
     response = api_client1.post("/v1/push/?force=true", payload, format="json")
     assert response.status_code == 200
-    assert response.json()["projects"][0]["status_code"] == 403
+    result = response.json()["projects"][0]
+    assert result["status_code"] == 403
+    # data carries the project id/name from the permission check, not null, so Collect's
+    # data.project_name read on every push result doesn't throw and skip the sync message.
+    assert result["data"] is not None and result["data"].get("project_name") == project1.name
     project1.refresh_from_db()
     assert project1.status == Project.LOCKED
 

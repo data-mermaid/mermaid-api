@@ -169,10 +169,8 @@ class ProjectSerializer(BaseProjectSerializer):
         return p
 
     def update(self, instance, validated_data):
-        # Unlocking is a staff action in the admin console, not an API write. The check
-        # lives here (not in the view) so it covers both REST and sync push, which saves
-        # project settings through this serializer. Locking still works: the instance is
-        # open while it is being locked.
+        # In the serializer so it covers REST and sync push. Locking still works: the
+        # instance is still open while being locked; unlocking is a staff/admin action.
         if not instance.is_open:
             raise exceptions.PermissionDenied(LOCKED_PROJECT_WRITE_MSG)
 
@@ -335,11 +333,8 @@ class ProjectViewSet(BaseApiViewSet):
     search_fields = ["$name", "$sites__country__name"]
 
     def _assert_project_not_locked(self, project_pk):
-        # Custom data-write actions (find_replace, transfer_sample_units) don't go
-        # through ProjectSerializer.update, so they call this directly. The pk is a URL
-        # string or an already-resolved UUID; only a malformed string needs guarding --
-        # skip it (not a locked project; rejected downstream) so the UUIDField lookup
-        # never raises a 500.
+        # For custom write actions that bypass ProjectSerializer.update. Skip a malformed
+        # pk (not a locked project; rejected downstream) so the lookup can't 500.
         if isinstance(project_pk, str) and not is_uuid(project_pk):
             return
         project = Project.objects.filter(pk=project_pk).first()

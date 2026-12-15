@@ -945,3 +945,17 @@ def test_create_annotations_files_job_splits_large_batches_below_the_visibility_
         assert call.kwargs["visibility_timeout"] <= 1800
         seen_ids.extend(call.kwargs["image_ids"])
     assert seen_ids == image_ids
+
+
+def test_image_write_blocked_on_locked_project(db_setup, api_client1, project1, image):
+    # ImageViewSet uses PROJECT_DATA_PERMISSION | ImagePermission; the lock guard is
+    # ANDed outside the OR so an owner can't PATCH/DELETE their image on a locked project.
+    from api.models import Project
+
+    project1.status = Project.LOCKED
+    project1.save()
+    url = reverse("image-detail", kwargs={"project_pk": str(project1.pk), "pk": str(image.pk)})
+
+    assert api_client1.patch(url, {"points": []}, format="json").status_code == 403
+    assert api_client1.delete(url).status_code == 403
+    assert Image.objects.filter(pk=image.pk).exists()

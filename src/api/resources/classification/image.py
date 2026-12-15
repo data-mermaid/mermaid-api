@@ -20,7 +20,7 @@ from ...models import (
     ProjectProfile,
 )
 from ...models.classification import get_image_bucket
-from ...permissions import cached_lookup
+from ...permissions import ProjectNotLockedWritePermission, cached_lookup
 from ...utils import truthy
 from ...utils.classification import classify_image_job, create_classification_status
 from ..base import (
@@ -186,7 +186,11 @@ class ImageViewSet(BaseProjectApiViewSet):
     )
 
     serializer_class = ImageSerializer
-    permission_classes = [PROJECT_DATA_PERMISSION | ImagePermission]
+    # Lock guard ANDed outside the OR: without it, ImagePermission's True would let a
+    # member write their own collect-record images on a locked project (safe methods pass).
+    permission_classes = [
+        ProjectNotLockedWritePermission & (PROJECT_DATA_PERMISSION | ImagePermission)
+    ]
     filterset_class = ImageFilterSet
 
     def perform_destroy(self, instance):
