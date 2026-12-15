@@ -5,7 +5,7 @@ pass/fail behavior across auth states and roles.
 
 Covers:
 - BaseAttributeApiViewSet: UnauthenticatedReadOnlyPermission | AttributeAuthenticatedUserPermission
-- ProjectProfileViewSet: ProjectDataReadOnlyPermission | ProjectProfileCollectorPermission | ProjectDataAdminPermission
+- ProjectProfileViewSet: ProjectDataReadOnlyPermission | ProjectProfileMemberDeletePermission | ProjectDataAdminPermission
 - ProjectViewSet: UnauthenticatedReadOnlyPermission | ProjectAuthenticatedUserPermission | ProjectDataAdminPermission
 - sample-unit-method SE view: ProjectDataReadOnlyPermission | ProjectPublicSummaryPermission
 """
@@ -13,7 +13,7 @@ Covers:
 import pytest
 from django.urls import reverse
 
-from api.models import BenthicAttribute, ProjectProfile
+from api.models import BenthicAttribute, Project, ProjectProfile
 from api.models.base import PROPOSED, SUPERUSER_APPROVED
 
 
@@ -152,7 +152,7 @@ def test_project_create_denied_unauthenticated(db_setup, api_client_public):
     assert response.status_code == 401
 
 
-# -- ProjectProfileViewSet: ProjectDataReadOnlyPermission | ProjectProfileCollectorPermission | ProjectDataAdminPermission --
+# -- ProjectProfileViewSet: ProjectDataReadOnlyPermission | ProjectProfileMemberDeletePermission | ProjectDataAdminPermission --
 
 
 def test_project_profile_list_allowed_for_readonly_member(
@@ -169,16 +169,43 @@ def test_project_profile_delete_denied_for_readonly_member(
     url = reverse("project_profile-detail", args=[str(project1.pk), str(project_profile2.pk)])
     response = api_client3.delete(url, format="json")
     assert response.status_code == 403
+    assert ProjectProfile.objects.filter(pk=project_profile2.pk).exists()
 
 
 def test_project_profile_self_delete_allowed_for_collector(
     db_setup, api_client2, project1, project_profile1, project_profile2
 ):
-    """A COLLECTOR can remove their own project_profile record (ProjectProfileCollectorPermission).
+    """A COLLECTOR can remove their own project_profile record (ProjectProfileMemberDeletePermission).
     project_profile1 (ADMIN) must also exist so is_last_admin() has an admin to compare against."""
     url = reverse("project_profile-detail", args=[str(project1.pk), str(project_profile2.pk)])
     response = api_client2.delete(url, format="json")
     assert response.status_code == 204
+
+
+def test_project_profile_self_delete_allowed_for_readonly_member(
+    db_setup, api_client3, project1, project_profile1, readonly_project_profile3
+):
+    """A READONLY member can remove their own project_profile record
+    (ProjectProfileMemberDeletePermission admits any member of an open project)."""
+    url = reverse(
+        "project_profile-detail", args=[str(project1.pk), str(readonly_project_profile3.pk)]
+    )
+    response = api_client3.delete(url, format="json")
+    assert response.status_code == 204
+    assert not ProjectProfile.objects.filter(pk=readonly_project_profile3.pk).exists()
+
+
+def test_project_profile_self_delete_denied_for_readonly_member_locked_project(
+    db_setup, api_client3, project1, project_profile1, readonly_project_profile3
+):
+    project1.status = Project.LOCKED
+    project1.save()
+    url = reverse(
+        "project_profile-detail", args=[str(project1.pk), str(readonly_project_profile3.pk)]
+    )
+    response = api_client3.delete(url, format="json")
+    assert response.status_code == 403
+    assert ProjectProfile.objects.filter(pk=readonly_project_profile3.pk).exists()
 
 
 def test_project_profile_list_denied_for_non_member(db_setup, api_client3, project1):
