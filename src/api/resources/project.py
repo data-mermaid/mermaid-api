@@ -386,7 +386,11 @@ class ProjectViewSet(BaseApiViewSet):
         )
         qs = annotate_num_sample_units(qs)
         user = self.request.user
-        show_all = "showall" in self.request.query_params
+        show_all = "showall" in self.request.query_params and self.request.method in (
+            "GET",
+            "HEAD",
+            "OPTIONS",
+        )
 
         if show_all is True:
             return qs.all()

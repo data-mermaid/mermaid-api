@@ -100,6 +100,10 @@ No required properties
 `deletes`: Only includes the record `id` and the system property `_last_revision_num`.
 `removes`: Only includes the record `id` and the system property `_last_revision_num`. Removes are used when a user loses access to a record or related record.  Example: A user has been removed from a project but there is still a project profile records locally.  Next time they do a /pull they will not get a "delete" revision because they no longer have access to the project but will get a "remove" revision for project_profiles.
 
+`error`: Present only when access to a source type is denied (the caller is not authenticated, or is not a member of the project). The denied source returns `{"updates": [], "deletes": [], "error": {"code": 401 | 403}}` — with no `removes` and no `last_revision_num`, and no record ids, so a non-member cannot enumerate a project's records. A client that receives this for a source it holds local records for has lost access, and must delete those records (keyed by project id for the project-scoped source types).
+
+A malformed request (missing `project`, or a non-integer `last_revision`) returns `400` for the whole request, not a per-source `error`, so it is never mistaken for lost access.
+
 
 #### Example
 
