@@ -170,12 +170,13 @@ jobs:
           egress-policy: audit
 
       # Pinned: this code runs with a dev-API token. Bump the SHA deliberately after
-      # reviewing mermaidr changes. Currently the merge commit of data-mermaid/mermaidr#166
-      # (mermaidr 2.0.1: MERMAID_TOKEN / MERMAID_API_URL support).
+      # reviewing mermaidr changes. Currently the merge commit of data-mermaid/mermaidr#168
+      # (mermaidr 2.0.2: keep bleaching_status_name, fixing duplicate bleaching_status
+      # on benthic PIT/LIT obs).
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2
         with:
           repository: data-mermaid/mermaidr
-          ref: 3000c635211363bd8aba9332dcfe11a9f7dcc31c
+          ref: bf335406a542ed2675e5cb05172eeb7afcb663c8
           path: mermaidr
           persist-credentials: false
 
