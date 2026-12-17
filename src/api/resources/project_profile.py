@@ -18,10 +18,10 @@ from .base import BaseAPIFilterSet, BaseAPISerializer, BaseProjectApiViewSet
 def can_remove_member(instance, user_profile, request):
     """A non-admin may remove only their own project membership.
 
-    ProjectProfileCollectorPermission admits collectors, so this rule is what stops a
-    collector from removing another member. Called from both the REST delete path and the
-    sync-push delete path (apply_changes) so neither can bypass it. Returns True if the
-    acting user may remove ``instance``.
+    ProjectProfileMemberDeletePermission admits any member of an open project, so this rule
+    is what stops a collector or read-only member from removing another member. Called from
+    both the REST delete path and the sync-push delete path (apply_changes) so neither can
+    bypass it. Returns True if the acting user may remove ``instance``.
     """
     acting_pp = get_project_profile(instance.project, user_profile, request=request)
     is_admin = acting_pp is not None and acting_pp.is_admin
@@ -61,7 +61,7 @@ class ProjectProfileFilterSet(BaseAPIFilterSet):
         ]
 
 
-class ProjectProfileCollectorPermission(permissions.BasePermission):
+class ProjectProfileMemberDeletePermission(permissions.BasePermission):
     def has_permission(self, request, view):
         user = request.user
         if not user.is_authenticated:
@@ -74,7 +74,7 @@ class ProjectProfileCollectorPermission(permissions.BasePermission):
         pp = get_project_profile(project, user.profile, request=request)
         if pp is None:
             return False
-        return project.is_open and pp.is_collector
+        return project.is_open
 
 
 class ProjectProfileViewSet(BaseProjectApiViewSet):
@@ -99,7 +99,7 @@ class ProjectProfileViewSet(BaseProjectApiViewSet):
     )
     permission_classes = [
         ProjectDataReadOnlyPermission
-        | ProjectProfileCollectorPermission
+        | ProjectProfileMemberDeletePermission
         | ProjectDataAdminPermission
     ]
     filterset_class = ProjectProfileFilterSet
