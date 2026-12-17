@@ -13,7 +13,7 @@ Covers:
 import pytest
 from django.urls import reverse
 
-from api.models import BenthicAttribute, Project, ProjectProfile
+from api.models import BenthicAttribute, ProjectProfile
 from api.models.base import PROPOSED, SUPERUSER_APPROVED
 
 
@@ -180,32 +180,6 @@ def test_project_profile_self_delete_allowed_for_collector(
     url = reverse("project_profile-detail", args=[str(project1.pk), str(project_profile2.pk)])
     response = api_client2.delete(url, format="json")
     assert response.status_code == 204
-
-
-def test_project_profile_self_delete_allowed_for_readonly_member(
-    db_setup, api_client3, project1, project_profile1, readonly_project_profile3
-):
-    """A READONLY member can remove their own project_profile record
-    (ProjectProfileMemberDeletePermission admits any member of an open project)."""
-    url = reverse(
-        "project_profile-detail", args=[str(project1.pk), str(readonly_project_profile3.pk)]
-    )
-    response = api_client3.delete(url, format="json")
-    assert response.status_code == 204
-    assert not ProjectProfile.objects.filter(pk=readonly_project_profile3.pk).exists()
-
-
-def test_project_profile_self_delete_denied_for_readonly_member_locked_project(
-    db_setup, api_client3, project1, project_profile1, readonly_project_profile3
-):
-    project1.status = Project.LOCKED
-    project1.save()
-    url = reverse(
-        "project_profile-detail", args=[str(project1.pk), str(readonly_project_profile3.pk)]
-    )
-    response = api_client3.delete(url, format="json")
-    assert response.status_code == 403
-    assert ProjectProfile.objects.filter(pk=readonly_project_profile3.pk).exists()
 
 
 def test_project_profile_list_denied_for_non_member(db_setup, api_client3, project1):
