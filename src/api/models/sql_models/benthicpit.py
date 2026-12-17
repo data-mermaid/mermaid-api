@@ -221,9 +221,15 @@ class BenthicPITSUSQLModel(BaseSUSQLModel):
     _bleaching_su_key = ("pseudosu_id", "interval_size", "interval_start")
 
     sql = f"""
-        WITH benthicpit_obs AS (
-            SELECT * FROM ({BenthicPITObsSQLModel.sql}) AS benthicpit_obs_core WHERE project_id = '%(project_id)s'::uuid          
-            AND benthic_category != 'Other'
+        WITH benthicpit_obs_all AS (
+            SELECT * FROM ({BenthicPITObsSQLModel.sql}) AS benthicpit_obs_core WHERE project_id = '%(project_id)s'::uuid
+        ),
+        -- "Other" (e.g. abiotic/water) is excluded from most SU aggregations (life
+        -- histories, bleaching, observers) but counted toward percent_cover_benthic_category
+        -- for PIT/LIT (cat_percents reads benthicpit_obs_all). PQT still excludes it.
+        benthicpit_obs AS (
+            SELECT * FROM benthicpit_obs_all
+            WHERE benthic_category != 'Other'
         ),
         benthicpit_observers AS (
             SELECT pseudosu_id,
@@ -243,7 +249,7 @@ class BenthicPITSUSQLModel(BaseSUSQLModel):
                     SELECT pseudosu_id,
                     benthic_category,
                     SUM(interval_size) AS category_length
-                    FROM benthicpit_obs
+                    FROM benthicpit_obs_all
                     GROUP BY pseudosu_id, benthic_category
                 )
                 SELECT cps_expanded.pseudosu_id, cps_expanded.benthic_category,
@@ -255,7 +261,6 @@ class BenthicPITSUSQLModel(BaseSUSQLModel):
                         SELECT name AS benthic_category
                         FROM benthic_attribute
                         WHERE benthic_attribute.parent_id IS NULL
-                        AND benthic_attribute.name != 'Other'
                     ) top_categories
                 ) cps_expanded
                 LEFT JOIN cps_obs ON (
