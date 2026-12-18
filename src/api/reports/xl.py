@@ -4,6 +4,7 @@ from typing import Any
 
 from django.conf import settings
 from openpyxl import Workbook, load_workbook
+from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 from openpyxl.worksheet.worksheet import Worksheet
 
 from ..utils.castutils import cast_str_value
@@ -67,7 +68,11 @@ def write_data_to_sheet(
         current_row = row + n
         for m, col_val in enumerate(row_val):
             current_col = col + m
-            ws.cell(row=current_row, column=current_col).value = cast_str_value(col_val)
+            value = cast_str_value(col_val)
+            if isinstance(value, str):
+                # Control characters XLSX can't store would abort the whole workbook
+                value = ILLEGAL_CHARACTERS_RE.sub("", value)
+            ws.cell(row=current_row, column=current_col).value = value
 
     return current_row, current_col
 

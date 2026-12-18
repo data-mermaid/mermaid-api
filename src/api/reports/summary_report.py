@@ -1,5 +1,6 @@
 import csv
 import gzip
+import io
 import itertools
 import logging
 from collections import defaultdict
@@ -162,8 +163,7 @@ def get_viewset_csv_content(view_cls, project_pk, request):
     raw_bytes = b"".join(resp.streaming_content)
     if resp.get("Content-Encoding") == "gzip":
         raw_bytes = gzip.decompress(raw_bytes)
-    content = list(csv.reader(raw_bytes.decode("utf-8").splitlines()))
-    yield from content
+    yield from csv.reader(io.StringIO(raw_bytes.decode("utf-8"), newline=""))
 
 
 def _find_project_id(headers, data_row):
@@ -220,6 +220,16 @@ def _get_project_metadata(project_ids, viewable_levels):
     return [header] + data
 
 
+def _align_rows(header, columns, rows):
+    """Reorder each row from its project's header order to the sheet's column order."""
+    positions = [columns[name] for name in header]
+    for row in rows:
+        aligned = [None] * len(columns)
+        for position, value in zip(positions, row):
+            aligned[position] = value
+        yield aligned
+
+
 @timing
 def create_protocol_report(request, project_ids, protocol):
     """
@@ -258,37 +268,41 @@ def create_protocol_report(request, project_ids, protocol):
     xl.write_data_to_sheet(wb, "Metadata", project_metadata, 1, 1)
     xl.auto_size_columns(wb["Metadata"])
 
-    # Protocol data - stream each project directly to workbook
-    sheet_rows = {sheet_name: 1 for sheet_name in sheet_names}
-    headers_written = set()
+    # Protocol data - stream each project directly to workbook. Some sheets' columns vary by
+    # project (e.g. fishbelt trophic groups and families), so align rows by column name.
+    sheet_columns = {sheet_name: {} for sheet_name in sheet_names}
+    next_rows = {sheet_name: 2 for sheet_name in sheet_names}
+    # A project without rows has unexpanded JSON column names, so its header is used only
+    # when no project has rows.
+    empty_headers = {}
 
     for project_id in project_ids:
         project_id = str(project_id)
         config = report_config[project_id]
         for view, sheet_name in zip(config["views"], config["sheet_names"]):
             rows_iter = iter(get_viewset_csv_content(view, project_id, request))
+            header = next(rows_iter, None)
             first_row = next(rows_iter, None)
             if first_row is None:
+                if header:
+                    empty_headers.setdefault(sheet_name, header)
                 continue
-            if sheet_name not in headers_written:
-                headers_written.add(sheet_name)
-                rows_to_write = itertools.chain([first_row], rows_iter)
-            else:
-                # first_row is the header; skip it and check for data
-                data_first = next(rows_iter, None)
-                if data_first is None:
-                    continue
-                rows_to_write = itertools.chain([data_first], rows_iter)
+            columns = sheet_columns[sheet_name]
+            for name in header:
+                columns.setdefault(name, len(columns))
             last_row, _ = xl.write_data_to_sheet(
                 workbook=wb,
                 sheet_name=sheet_name,
-                data=rows_to_write,
-                row=sheet_rows[sheet_name],
+                data=_align_rows(header, columns, itertools.chain([first_row], rows_iter)),
+                row=next_rows[sheet_name],
                 col=1,
             )
-            sheet_rows[sheet_name] = last_row + 1
+            next_rows[sheet_name] = last_row + 1
 
     for sheet_name in sheet_names:
+        header = list(sheet_columns[sheet_name]) or empty_headers.get(sheet_name)
+        if header:
+            xl.write_data_to_sheet(wb, sheet_name, [header], row=1, col=1)
         if sheet_name in wb.sheetnames:
             xl.auto_size_columns(wb[sheet_name])
 
