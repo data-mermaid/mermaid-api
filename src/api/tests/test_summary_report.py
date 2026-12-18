@@ -6,6 +6,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 from django.http import StreamingHttpResponse
 
+from api.reports import xl
 from api.reports.summary_report import (
     PROJECT_MEMBER,
     _get_project_metadata,
@@ -211,3 +212,10 @@ def test_cached_text_file_keeps_line_breaks_in_fields():
 )
 def test_cast_str_value(value, expected):
     assert cast_str_value(value) == expected
+
+
+def test_write_data_to_sheet_drops_characters_xlsx_cannot_store():
+    wb = xl.get_workbook()
+    xl.write_data_to_sheet(wb, "data", [["a\x0bb\x0c\x1c\nc\td"]])
+
+    assert wb["data"]["A1"].value == "ab\nc\td"
