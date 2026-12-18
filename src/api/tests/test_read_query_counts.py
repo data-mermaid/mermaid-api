@@ -38,7 +38,11 @@ from api.resources.project import ProjectViewSet
 from api.resources.project_profile import ProjectProfileViewSet
 from api.resources.sampleunitmethods.beltfishmethod import BeltFishMethodSerializer
 from api.resources.sync.pull import get_serialized_records
-from api.utils.project import create_submitted_summary, suggested_citation
+from api.utils.project import (
+    create_collecting_summary,
+    create_submitted_summary,
+    suggested_citation,
+)
 
 REVISION_KEYS = ("_last_revision_num", "_modified", "_deleted")
 
@@ -366,3 +370,65 @@ def test_submitted_summary_query_count_independent_of_row_count(
         # The sample unit's editor, not the method record's.
         assert record["updated_by"] == "nameless"
         assert sorted(record["observers"]) == sorted([profile1.full_name, "nameless"])
+
+
+def _add_collecting_rows(
+    start, count, project, site, management, profiles, protocols, per_protocol
+):
+    for i in range(start, start + count):
+        new_site = Site.objects.create(
+            project=project,
+            name=f"Collecting Site {i}",
+            location=site.location,
+            country=site.country,
+            reef_type=site.reef_type,
+            exposure=site.exposure,
+            reef_zone=site.reef_zone,
+        )
+        for protocol in protocols:
+            for profile in profiles:
+                for _ in range(per_protocol):
+                    CollectRecord.objects.create(
+                        project=project,
+                        profile=profile,
+                        data={
+                            "protocol": protocol,
+                            "sample_event": {
+                                "site": str(new_site.pk),
+                                "management": str(management.pk),
+                            },
+                        },
+                    )
+
+
+def _collecting_summary(project):
+    with CaptureQueriesContext(connection) as ctx:
+        protocols, summary = create_collecting_summary(project)
+    return protocols, summary, len(ctx.captured_queries)
+
+
+def test_collecting_summary_query_count_independent_of_row_count(
+    db_setup, project1, site1, management1, profile1
+):
+    nameless = Profile.objects.create(email="nameless@mermaidcollect.org")
+    AuthUser.objects.create(profile=nameless, user_id="test|nameless@mermaidcollect.org")
+    profiles = [profile1, nameless]
+    protocols_1x = ["fishbelt"]
+    protocols_3x = ["fishbelt", "benthicpit", "bleachingqc"]
+
+    _add_collecting_rows(0, 2, project1, site1, management1, profiles, protocols_1x, 1)
+    _, summary_1x, queries_1x = _collecting_summary(project1)
+    _add_collecting_rows(2, 4, project1, site1, management1, profiles, protocols_3x, 2)
+    protocols, summary_3x, queries_3x = _collecting_summary(project1)
+
+    assert len(summary_1x) == 2
+    assert len(summary_3x) == 6
+    assert sorted(protocols) == sorted(protocols_3x)
+    assert queries_3x == queries_1x
+
+    for site_summary in summary_3x.values():
+        for method in site_summary["sample_unit_methods"].values():
+            profile_summary = method["profile_summary"]
+            assert len(profile_summary) == 2
+            assert profile_summary[str(profile1.pk)]["profile_name"] == profile1.full_name
+            assert profile_summary[str(nameless.pk)]["profile_name"] == "nameless"
