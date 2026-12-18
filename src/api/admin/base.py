@@ -529,8 +529,10 @@ class AttributeAdmin(BaseAdmin):
                 atleast_one_su = True
                 extra_context.update({"annotation_count": annotation_count})
 
-            # process reassignment, then hand back to django for deletion
-            if request.method == "POST":
+            # process reassignment, then hand back to django for deletion.
+            # Check delete permission here: super() only enforces it after the
+            # reassignment below, so view-only staff could otherwise mutate data first.
+            if request.method == "POST" and self.has_delete_permission(request):
                 replacement_obj = request.POST.get("replacement_obj")
                 if (replacement_obj is None or replacement_obj == "") and atleast_one_su:
                     self.message_user(
