@@ -131,7 +131,7 @@ def apply_changes(request, serializer, record, force=False):
                 if isinstance(instance, ProjectProfile):
                     # Same rule as the REST delete path: a non-admin may remove only
                     # their own membership (the permission check passes DELETE for any
-                    # collector, so enforce it here too).
+                    # member of an open project, so enforce it here too).
                     if not can_remove_member(instance, request.user.profile, request):
                         return 403, "Only a project admin can remove another member.", None
                     if instance.is_last_admin(for_update=True):
