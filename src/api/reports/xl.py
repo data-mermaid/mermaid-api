@@ -7,6 +7,7 @@ from openpyxl import Workbook, load_workbook
 from openpyxl.worksheet.worksheet import Worksheet
 
 from ..utils.castutils import cast_str_value
+from .formula_safety import neutralize_xlsx_cell
 
 
 def _get_xlsx_template(template: str):
@@ -67,7 +68,9 @@ def write_data_to_sheet(
         current_row = row + n
         for m, col_val in enumerate(row_val):
             current_col = col + m
-            ws.cell(row=current_row, column=current_col).value = cast_str_value(col_val)
+            ws.cell(row=current_row, column=current_col).value = neutralize_xlsx_cell(
+                cast_str_value(col_val)
+            )
 
     return current_row, current_col
 

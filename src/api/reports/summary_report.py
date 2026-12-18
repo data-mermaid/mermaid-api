@@ -57,6 +57,7 @@ from ..resources.sampleunitmethods.habitatcomplexitymethod import (
 from ..utils import cached
 from ..utils.timer import timing
 from . import xl
+from .formula_safety import unescape_csv_cell
 
 logger = logging.getLogger(__name__)
 
@@ -137,9 +138,16 @@ def get_viewset_csv_content(view_cls, project_pk, request):
         include_additional_fields=False,
         show_display_fields=True,
     )
+
+    # This reuses the CSV output as a data source for the XLSX summary, so undo the CSV
+    # formula-escaping here; the XLSX sink neutralizes again for its own format.
+    def _rows(reader):
+        for row in reader:
+            yield [unescape_csv_cell(cell) for cell in row]
+
     cached_file = cached.get_cached_textfile(key)
     if cached_file:
-        yield from csv.reader(cached_file)
+        yield from _rows(csv.reader(cached_file))
         return
 
     # Mocking a required request object so we can call viewset action.
@@ -162,8 +170,7 @@ def get_viewset_csv_content(view_cls, project_pk, request):
     raw_bytes = b"".join(resp.streaming_content)
     if resp.get("Content-Encoding") == "gzip":
         raw_bytes = gzip.decompress(raw_bytes)
-    content = list(csv.reader(raw_bytes.decode("utf-8").splitlines()))
-    yield from content
+    yield from _rows(csv.reader(raw_bytes.decode("utf-8").splitlines()))
 
 
 def _find_project_id(headers, data_row):

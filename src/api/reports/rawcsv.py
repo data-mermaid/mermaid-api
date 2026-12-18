@@ -2,6 +2,7 @@ import csv
 from collections.abc import Mapping
 
 from . import BaseReport
+from .formula_safety import neutralize_csv_cell
 
 
 class Echo:
@@ -18,9 +19,9 @@ class RawCSVReport(BaseReport):
             if isinstance(record_dict[k], (list, set, tuple)) and len(record_dict[k]) > 0:
                 if isinstance(record_dict[k][0], Mapping):
                     continue
-                record_dict[k] = ",".join([str(e) for e in v])
+                record_dict[k] = neutralize_csv_cell(",".join([str(e) for e in v]))
             else:
-                record_dict[k] = v
+                record_dict[k] = neutralize_csv_cell(v)
 
         return record_dict
 
@@ -42,7 +43,7 @@ class RawCSVReport(BaseReport):
         csv_writer = csv.writer(csv_buffer)
         yield csv_writer.writerow(fields)
         for row in data:
-            yield csv_writer.writerow(row)
+            yield csv_writer.writerow([neutralize_csv_cell(cell) for cell in row])
 
     def stream(self, fields, data, *args, **kwargs):
         if data is None:
