@@ -2,11 +2,14 @@ import shutil
 from datetime import date
 
 import pytest
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from api.models import (
     GFCRFinanceSolution,
     GFCRIndicatorSet,
+    GFCRInvestmentSource,
     GFCRRevenue,
     ProjectProfile,
     RestrictedProjectSummarySampleEvent,
@@ -926,3 +929,90 @@ def test_report_new_columns_and_sheet_name(db_setup, project1, gfcr_report):
     # type is at index 4, geographical_coverage at index 7
     assert row[4] == "Conservation trust fund (CTF)", f"Expected CTF display, got: {row}"
     assert row[7] == "National", f"Expected 'National', got: {row}"
+
+
+def _create_indicator_set_with_finance_data(project, report_year):
+    indicator_set = GFCRIndicatorSet.objects.create(
+        project=project,
+        title="Baseline",
+        report_date=date(report_year, 2, 10),
+        report_year=report_year,
+        indicator_set_type="report",
+        f4_start_date=date(1970, 1, 1),
+        f4_end_date=date(2024, 4, 19),
+    )
+    for n in range(2):
+        finance_solution = GFCRFinanceSolution.objects.create(
+            indicator_set=indicator_set,
+            name=f"FS {report_year} {n}",
+            fs_type="business",
+            sector="ce_waste_management",
+        )
+        GFCRInvestmentSource.objects.create(
+            finance_solution=finance_solution,
+            investment_source="public",
+            investment_type="concessional_loan",
+        )
+        GFCRInvestmentSource.objects.create(
+            finance_solution=finance_solution,
+            investment_source="philanthropy",
+            investment_type="financial_guarantee",
+        )
+        GFCRRevenue.objects.create(
+            finance_solution=finance_solution,
+            revenue_type="debt_conversion",
+        )
+    return indicator_set
+
+
+def test_list_indicator_sets_query_count_is_constant(
+    db_setup,
+    api_client1,
+    project1,
+    project_profile2,
+    sample_event1,
+    restricted_project_summary_sample_events,
+):
+    from api.resources.gfcr import get_coral_reef_health
+    from api.utils.project import citation_retrieved_text, default_citation
+
+    project1.includes_gfcr = True
+    project1.save()
+    url = reverse("indicatorset-list", kwargs={"project_pk": project1.pk})
+
+    def list_indicator_sets():
+        with CaptureQueriesContext(connection) as ctx:
+            response = api_client1.get(url, None, format="json")
+        assert response.status_code == 200
+        return response.json()["results"], len(ctx.captured_queries)
+
+    first_set = _create_indicator_set_with_finance_data(project1, 2020)
+    results_one, num_queries_one = list_indicator_sets()
+    assert len(results_one) == 1
+
+    for year in range(2021, 2025):
+        _create_indicator_set_with_finance_data(project1, year)
+    results_five, num_queries_five = list_indicator_sets()
+    assert len(results_five) == 5
+
+    assert num_queries_five == num_queries_one
+
+    # The first indicator set serializes identically however many rows are listed.
+    first_in_five = next(r for r in results_five if r["id"] == str(first_set.id))
+    assert first_in_five == results_one[0]
+
+    expected_citation = f"{default_citation(project1)} {citation_retrieved_text(project1.name)}"
+    assert str(sample_event1.sample_date.year) in expected_citation
+    for row in results_five:
+        assert row["suggested_citation"] == expected_citation
+        assert len(row["finance_solutions"]) == 2
+        for fs in row["finance_solutions"]:
+            assert len(fs["investment_sources"]) == 2
+            assert len(fs["revenues"]) == 1
+        indicator_set = GFCRIndicatorSet.objects.get(pk=row["id"])
+        hard_coral, macro_algae, biomass = get_coral_reef_health(
+            project1.id, indicator_set.f4_start_date, indicator_set.f4_end_date
+        )
+        assert row["f4_1_calc"] == round(hard_coral, 1)
+        assert row["f4_2_calc"] == round(macro_algae, 1)
+        assert row["f4_3_calc"] == round(biomass, 1)
