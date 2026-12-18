@@ -57,7 +57,8 @@ from ..utils.related import defer_project_save, get_related_project
 
 
 def _create_project_profile_revisions(query_kwargs):
-    for project_profile in ProjectProfile.objects.filter(**query_kwargs):
+    # Revision.create_from_instance only reads pk and project_id.
+    for project_profile in ProjectProfile.objects.filter(**query_kwargs).only("id", "project_id"):
         Revision.create_from_instance(project_profile)
 
 

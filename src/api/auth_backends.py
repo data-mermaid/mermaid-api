@@ -148,13 +148,18 @@ class JWTAuthentication(BaseAuthentication):
                 # not 503 an already-authenticated user. Keep the cached profile.
                 try:
                     user_info = get_user_info(user_id)
-                    profile.picture_url = user_info["picture"]
-                    profile.save()
+                    if user_info["picture"] != profile.picture_url:
+                        profile.picture_url = user_info["picture"]
+                        profile.save()
+                    else:
+                        # Nothing changed: bump the timestamp without save(), whose
+                        # post_save signal upserts a revision per ProjectProfile.
+                        self._touch_profile(profile, now_datetime)
                 except exceptions.APIException:
                     # Bump updated_on so we don't re-enter (and re-fail) the refresh
                     # on every subsequent request while Auth0 is unavailable. Retry
                     # naturally on the next >24h window.
-                    profile.save(update_fields=["updated_on"])
+                    self._touch_profile(profile, now_datetime)
                     logger.warning(
                         "[auth0.refresh_skipped] picture refresh failed for %s; "
                         "serving cached profile",
@@ -228,6 +233,13 @@ class JWTAuthentication(BaseAuthentication):
         get_or_create_safeish(AuthUser, profile=profile, user_id=user_id)
 
         return profile
+
+    @staticmethod
+    def _touch_profile(profile, now_datetime):
+        """Bump updated_on only, skipping post_save and its revision fan-out."""
+
+        Profile.objects.filter(pk=profile.pk).update(updated_on=now_datetime)
+        profile.updated_on = now_datetime
 
     def _validate_app(self, client_id):
         """

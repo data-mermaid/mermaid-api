@@ -9,6 +9,7 @@ from rest_framework.test import APIRequestFactory
 
 from api.auth_backends import AnonymousJWTAuthentication, JWTAuthentication
 from api.exceptions import Auth0ServiceUnavailable
+from api.models import Project, ProjectProfile, Revision
 from api.models.base import Profile
 from api.utils.auth0utils import QueryStringTokenRejected
 
@@ -33,6 +34,79 @@ def test_validate_profile_stale_refresh_survives_auth0_outage(profile1):
     assert profile1.picture_url == "https://old.example/pic.png"
     # updated_on bumped so the next request backs off instead of re-failing
     assert (timezone.now() - profile1.updated_on).total_seconds() < 60
+
+
+def _stale_profile_in_projects(profile, picture_url, num_projects=3):
+    profile.picture_url = picture_url
+    profile.save()
+    for i in range(num_projects):
+        project = Project.objects.create(name=f"Refresh Project {i}", status=Project.OPEN)
+        ProjectProfile.objects.create(
+            project=project, profile=profile, role=ProjectProfile.COLLECTOR
+        )
+    stale = timezone.now() - timedelta(days=2)
+    # bypass auto_now to make the profile stale (>1 day)
+    Profile.objects.filter(pk=profile.pk).update(updated_on=stale)
+    return stale
+
+
+def _project_profile_revision_count(profile):
+    record_ids = ProjectProfile.objects.filter(profile=profile).values_list("pk", flat=True)
+    return Revision.objects.filter(
+        table_name=ProjectProfile._meta.db_table, record_id__in=list(record_ids)
+    ).count()
+
+
+def test_stale_refresh_with_unchanged_picture_skips_revision_fanout(
+    token1, profile1, django_assert_num_queries
+):
+    """The daily picture refresh must not save() the profile when nothing changed:
+    post_save would upsert one revision per ProjectProfile (incident #89)."""
+    picture = "https://same.example/pic.png"
+    stale = _stale_profile_in_projects(profile1, picture, num_projects=5)
+    revisions_before = _project_profile_revision_count(profile1)
+    revision_total = Revision.objects.count()
+
+    with patch("api.auth_backends.get_user_info", return_value={"picture": picture}):
+        # authuser, profile, updated_on bump, authuser get_or_create: no per-project work
+        with django_assert_num_queries(4):
+            user, _ = JWTAuthentication().authenticate(
+                _request(HTTP_AUTHORIZATION=f"Bearer {token1}")
+            )
+
+    assert user.profile.pk == profile1.pk
+    assert user.profile.updated_on > stale
+    assert _project_profile_revision_count(profile1) == revisions_before
+    assert Revision.objects.count() == revision_total
+    profile1.refresh_from_db()
+    assert profile1.picture_url == picture
+    assert (timezone.now() - profile1.updated_on).total_seconds() < 60
+
+
+def test_stale_refresh_with_changed_picture_creates_revisions(token1, profile1):
+    _stale_profile_in_projects(profile1, "https://old.example/pic.png", num_projects=3)
+    Revision.objects.filter(table_name=ProjectProfile._meta.db_table).delete()
+
+    with patch(
+        "api.auth_backends.get_user_info",
+        return_value={"picture": "https://new.example/pic.png"},
+    ):
+        JWTAuthentication().authenticate(_request(HTTP_AUTHORIZATION=f"Bearer {token1}"))
+
+    profile1.refresh_from_db()
+    assert profile1.picture_url == "https://new.example/pic.png"
+    assert (timezone.now() - profile1.updated_on).total_seconds() < 60
+    assert _project_profile_revision_count(profile1) == 3
+
+
+def test_stale_refresh_auth0_outage_skips_revision_fanout(profile1):
+    _stale_profile_in_projects(profile1, "https://old.example/pic.png", num_projects=3)
+    Revision.objects.filter(table_name=ProjectProfile._meta.db_table).delete()
+
+    with patch("api.auth_backends.get_user_info", side_effect=Auth0ServiceUnavailable()):
+        JWTAuthentication()._validate_profile({"sub": f"test|{profile1.email}"})
+
+    assert _project_profile_revision_count(profile1) == 0
 
 
 def _request(path="/v1/projects/", **extra):
