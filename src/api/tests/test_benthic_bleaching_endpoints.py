@@ -130,5 +130,5 @@ def test_bleaching_status_choices_use_display_labels(db_setup, api_client1):
         1: "pale",
         2: "partially bleached",
         3: "fully bleached",
-        4: "recent bleaching mortality",
+        4: "recently dead (bleaching)",
     }

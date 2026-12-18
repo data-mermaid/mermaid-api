@@ -191,7 +191,7 @@ BLEACHING_STATUS_CHOICES = (
     (BLEACHING_STATUS_PALE, "pale"),
     (BLEACHING_STATUS_PARTIALLY_BLEACHED, "partially bleached"),
     (BLEACHING_STATUS_FULLY_BLEACHED, "fully bleached"),
-    (BLEACHING_STATUS_RECENT_MORTALITY, "recent bleaching mortality"),
+    (BLEACHING_STATUS_RECENT_MORTALITY, "recently dead (bleaching)"),
 )
 
 _INCLUDE_BLEACHING_TRUE_STRINGS = {"true", "yes", "1"}
@@ -213,7 +213,7 @@ def include_bleaching_value(value):
 
 
 BLEACHING_STATUS_CHOICES_UPDATED_ON = datetime.datetime(
-    2026, 11, 26, 1, 0, 0, 0, tzinfo=datetime.UTC
+    2026, 12, 18, 0, 0, 0, 0, tzinfo=datetime.UTC
 )
 
 
