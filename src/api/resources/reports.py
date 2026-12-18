@@ -36,7 +36,7 @@ class BaseMultiProjectReportSerializer(serializers.Serializer):
         if invalid_ids:
             raise ValidationError(f"Projects not found: {', '.join(invalid_ids)}")
 
-        return value
+        return list(dict.fromkeys(value))
 
 
 class SampleUnitMethodReportSerializer(BaseMultiProjectReportSerializer):

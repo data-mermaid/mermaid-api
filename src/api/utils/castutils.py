@@ -1,4 +1,8 @@
+import re
 from decimal import ROUND_HALF_DOWN, Decimal, localcontext
+
+# Plain decimal numbers only, so text such as "01", "1_1" or "nan" stays text
+NUMBER_RE = re.compile(r"-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][-+]?[0-9]+)?")
 
 
 def to_number(string, max_digits=None, precision=None):
@@ -18,7 +22,7 @@ def to_number(string, max_digits=None, precision=None):
 
 
 def cast_str_value(s):
-    if not isinstance(s, str):
+    if not isinstance(s, str) or not NUMBER_RE.fullmatch(s):
         return s
 
     val = to_number(s)

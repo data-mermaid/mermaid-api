@@ -37,8 +37,7 @@ def _cached_text_file(s3_streaming_response):
 
                 f.close()
                 with gzip.open(_gzip_file_path, "rt", encoding="utf-8") as gz:
-                    for ln in gz:
-                        yield ln.strip()
+                    yield from gz
 
         elif content_type.startswith("text/"):
             yield from streaming_body.iter_lines()
