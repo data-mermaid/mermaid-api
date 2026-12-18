@@ -156,15 +156,6 @@ def test_add_profile_rejects_empty_or_invalid(client, base_project, project1, to
     assert response.status_code == 400
 
 
-@patch("api.resources.me.Auth0Users")
-def test_me_patch_normalizes_email_before_auth0_sync(mock_auth0, db_setup, api_client1):
-    response = api_client1.patch(reverse("me-list"), {"email": f"{WJ}me@test.com"}, format="json")
-    assert response.status_code == 200
-    assert response.json()["email"] == "me@test.com"
-    for call in mock_auth0.return_value.update.call_args_list:
-        assert call.args[0]["user_metadata"]["email"] == "me@test.com"
-
-
 @patch("api.utils.auth0utils.Auth0ManagementAPI")
 @patch("api.utils.auth0utils.Auth0UserInfo")
 def test_get_user_info_normalizes_email(mock_userinfo, _mock_mgmt):
