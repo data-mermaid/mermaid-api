@@ -41,6 +41,7 @@ from ..utils import (
     delete_instance_and_related_objects,
     get_extent,
     get_subclasses,
+    is_uuid,
     normalize_email,
     truthy,
 )
@@ -168,6 +169,11 @@ class ProjectSerializer(BaseProjectSerializer):
         return p
 
     def update(self, instance, validated_data):
+        # In the serializer so it covers REST and sync push. Locking still works: the
+        # instance is still open while being locked; unlocking is a staff/admin action.
+        if not instance.is_open:
+            raise exceptions.PermissionDenied(LOCKED_PROJECT_WRITE_MSG)
+
         request = self.context.get("request")
         profile = request.user.profile
 
@@ -312,6 +318,9 @@ def annotate_num_sample_units(qs):
     )
 
 
+LOCKED_PROJECT_WRITE_MSG = "This project is locked. Contact MERMAID support to unlock it."
+
+
 class ProjectViewSet(BaseApiViewSet):
     serializer_class = ProjectSerializer
     permission_classes = [
@@ -322,6 +331,15 @@ class ProjectViewSet(BaseApiViewSet):
     method_authentication_classes = {"GET": [AnonymousJWTAuthentication]}
     filterset_class = ProjectFilterSet
     search_fields = ["$name", "$sites__country__name"]
+
+    def _assert_project_not_locked(self, project_pk):
+        # For custom write actions that bypass ProjectSerializer.update. Skip a malformed
+        # pk (not a locked project; rejected downstream) so the lookup can't 500.
+        if isinstance(project_pk, str) and not is_uuid(project_pk):
+            return
+        project = Project.objects.filter(pk=project_pk).first()
+        if project is not None and not project.is_open:
+            raise exceptions.PermissionDenied(LOCKED_PROJECT_WRITE_MSG)
 
     def get_queryset(self):
         site_table = Site._meta.db_table
@@ -618,6 +636,21 @@ class ProjectViewSet(BaseApiViewSet):
         if qp_replace_obj_id is None:
             raise exceptions.ValidationError("'replace' is required", code=400)
 
+        self._assert_project_not_locked(project_id)
+
+        # The replacement object is written to (notes appended), so its project must be
+        # unlocked too - it can belong to a different project than the URL one.
+        try:
+            replace_project_id = (
+                obj_cls.objects.filter(id=qp_replace_obj_id)
+                .values_list("project_id", flat=True)
+                .first()
+            )
+        except (DjangoValidationError, ValueError, TypeError):
+            replace_project_id = None
+        if replace_project_id is not None:
+            self._assert_project_not_locked(replace_project_id)
+
         profile = request.user.profile
         with transaction.atomic():
             sid = transaction.savepoint()
@@ -661,6 +694,10 @@ class ProjectViewSet(BaseApiViewSet):
             project = Project.objects.get(pk=project_id)
         except (exceptions.ParseError, Project.DoesNotExist):
             raise exceptions.ValidationError("Invalid or nonexistent project", code=400)
+
+        if not project.is_open:
+            raise exceptions.PermissionDenied(LOCKED_PROJECT_WRITE_MSG)
+
         qp_to_profile_id = request.data.get("to_profile")
         qp_from_profile_id = request.data.get("from_profile")
 
@@ -704,6 +741,9 @@ class ProjectViewSet(BaseApiViewSet):
         permission_classes=[ProjectDataAdminPermission],
     )
     def add_profile(self, request, pk, *args, **kwargs):
+        # Removing members and changing roles stay available on a locked project, but
+        # adding a member grants read access to private data, so that is blocked.
+        self._assert_project_not_locked(pk)
         email = normalize_email(request.data.get("email"))
         if not email:
             raise exceptions.ValidationError(detail={"email": "Email is required"})

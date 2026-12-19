@@ -41,6 +41,32 @@ class ProjectProfileSerializer(BaseAPISerializer):
         model = ProjectProfile
         exclude = []
 
+    def create(self, validated_data):
+        # Adding a member grants read access to private data, so block it on a locked
+        # project; removal/role changes stay allowed.
+        project = validated_data.get("project")
+        if project is not None and not project.is_open:
+            from .project import LOCKED_PROJECT_WRITE_MSG
+
+            raise PermissionDenied(LOCKED_PROJECT_WRITE_MSG)
+        return super().create(validated_data)
+
+    def update(self, instance, validated_data):
+        # Swapping `profile` on an existing membership adds a different person (same read
+        # access as a create), so block that when the membership's project is locked;
+        # role changes stay. Key off instance.project (reassignment is rejected below),
+        # not the incoming project, so swapping to a different open project can't dodge it.
+        new_profile = validated_data.get("profile")
+        if (
+            new_profile is not None
+            and new_profile.pk != instance.profile_id
+            and not instance.project.is_open
+        ):
+            from .project import LOCKED_PROJECT_WRITE_MSG
+
+            raise PermissionDenied(LOCKED_PROJECT_WRITE_MSG)
+        return super().update(instance, validated_data)
+
     def get_num_active_sample_units(self, obj):
         # Annotated by ProjectProfileViewSet; count() for other instances.
         count = getattr(obj, "collect_records_count", None)
@@ -106,6 +132,14 @@ class ProjectProfileViewSet(BaseProjectApiViewSet):
 
     def perform_update(self, serializer):
         instance = serializer.instance
+        # Reject moving a membership to another project, same as BaseProjectApiViewSet
+        # (this viewset overrides perform_update, so the base check doesn't run). The
+        # serializer's locked-project guard then only has to consider instance.project.
+        new_project = serializer.validated_data.get("project")
+        if new_project is not None and new_project.pk != instance.project_id:
+            raise ValidationError(
+                "Reassigning project data to another project not currently supported."
+            )
         new_role = serializer.validated_data.get("role", instance.role)
         old_ids = (instance.profile_id, instance.project_id)
         with transaction.atomic():

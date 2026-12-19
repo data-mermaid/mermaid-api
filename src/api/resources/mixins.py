@@ -13,7 +13,7 @@ from rest_framework.response import Response
 from ..exceptions import check_uuid
 from ..models import AuditRecord, ProjectProfile
 from ..notifications import notify_cr_owners_site_mr_deleted
-from ..permissions import ProjectDataAdminPermission
+from ..permissions import ProjectDataAdminPermission, ProjectNotLockedWritePermission
 from ..signals.classification import post_edit
 from ..utils import get_protected_related_objects, is_uuid, truthy
 from ..utils.duplicates import (
@@ -292,7 +292,13 @@ class SampleUnitMethodEditMixin:
             locked.delete()
 
     @transaction.atomic
-    @action(detail=True, methods=["PUT"], permission_classes=[ProjectDataAdminPermission])
+    @action(
+        detail=True,
+        methods=["PUT"],
+        # Converting a submitted sample unit back to a collect record is a data write,
+        # so gate it on the project being unlocked.
+        permission_classes=[ProjectNotLockedWritePermission & ProjectDataAdminPermission],
+    )
     def edit(self, request, project_pk, pk):
         # Look the record up once, project-scoped, exactly like destroy/retrieve: a
         # record from another project 404s here (BOLA, card 2246) and the instance is
