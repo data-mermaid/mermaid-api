@@ -271,6 +271,9 @@ def decode(token):
     if alg == "RS256":
         return decode_rsa(token)
     elif alg == "HS256":
+        # alg comes from the token header; see ALLOW_HS256_TOKENS in settings.
+        if not getattr(settings, "ALLOW_HS256_TOKENS", False):
+            raise exceptions.AuthenticationFailed("HS256 tokens are not accepted")
         return decode_hs(token)
 
     msg = f"{alg} algorithm not supported"

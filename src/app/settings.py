@@ -256,6 +256,10 @@ AUTH0_MANAGEMENT_API_AUDIENCE = os.environ.get("AUTH0_MANAGEMENT_API_AUDIENCE")
 MERMAID_API_AUDIENCE = os.environ.get("MERMAID_API_AUDIENCE")
 MERMAID_API_SIGNING_SECRET = os.environ.get("MERMAID_API_SIGNING_SECRET")
 
+# HS256 (signed with MERMAID_API_SIGNING_SECRET) is only for local/CI test tokens;
+# real logins use Auth0 RS256. Allowlist, so a new deployed ENV doesn't enable it.
+ALLOW_HS256_TOKENS = ENVIRONMENT in ("local",)
+
 # ***************
 # ** API keys  **
 # ***************
