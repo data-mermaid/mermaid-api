@@ -162,7 +162,20 @@ class JWTAuthentication(BaseAuthentication):
                     )
         except AuthUser.DoesNotExist:
             user_info = get_user_info(user_id)
-            profile, is_new = get_or_create_safeish(Profile, email=user_info["email"])
+            email = user_info["email"]
+            # First login for this identity. If a Profile already exists for this email,
+            # attaching the identity to it is account linking: only allow it when the
+            # identity's own email is verified and matches, so a new identity cannot claim
+            # an existing account via an unverified or user-set (user_metadata) email
+            # (card 2317).
+            if Profile.objects.filter(email=email).exists() and not (
+                user_info["email_verified"] and user_info["identity_email"] == email
+            ):
+                raise exceptions.AuthenticationFailed(
+                    "Your email is not verified, so it cannot be linked to an existing "
+                    "MERMAID account."
+                )
+            profile, is_new = get_or_create_safeish(Profile, email=email)
             profile.first_name = user_info["first_name"]
             profile.last_name = user_info["last_name"]
             profile.picture_url = user_info["picture"]
