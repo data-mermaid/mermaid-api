@@ -482,7 +482,7 @@ class ImageViewSet(BaseProjectApiViewSet):
             to_confirm_ids = []
             to_unconfirm_ids = []
             pending_user_annotations = []
-            seen_user_annotation_ids = set()
+            seen_annotation_ids = set()
 
             for point_data in points:
                 point, annotations = self._get_validated_annotations(point_data, points_by_id)
@@ -493,6 +493,15 @@ class ImageViewSet(BaseProjectApiViewSet):
                     if anno_instance is not None and anno_instance.point_id != point.id:
                         anno_instance = None
 
+                    # Edits are staged and saved in bulk, so a repeated id would let an
+                    # earlier entry win over a later one. Reject it instead.
+                    if anno_instance is not None:
+                        if anno_instance.id in seen_annotation_ids:
+                            raise ValidationError(
+                                f"Annotation ({anno_instance.id}) is listed more than once."
+                            )
+                        seen_annotation_ids.add(anno_instance.id)
+
                     if anno_instance is not None and anno_instance.is_machine_created:
                         new_confirmed = self._machine_annotation_confirmed_change(
                             anno_instance, annotation_data
@@ -502,15 +511,6 @@ class ImageViewSet(BaseProjectApiViewSet):
                                 anno_instance.id
                             )
                         continue
-
-                    # Edits are staged and saved in bulk, so a repeated id would let an
-                    # earlier entry win over a later one. Reject it instead.
-                    if anno_instance is not None:
-                        if anno_instance.id in seen_user_annotation_ids:
-                            raise ValidationError(
-                                f"Annotation ({anno_instance.id}) is listed more than once."
-                            )
-                        seen_user_annotation_ids.add(anno_instance.id)
 
                     if anno_instance is not None and self._is_user_annotation_unchanged(
                         anno_instance, annotation_data

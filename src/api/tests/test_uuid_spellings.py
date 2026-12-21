@@ -349,3 +349,29 @@ def test_invert_transect_width(
     result = validator(record)
     assert result.status == WARN
     assert result.context == {"width": str(width_2m.pk), "other_width": str(width_1m.pk)}
+
+
+@pytest.mark.parametrize("spell", SPELLINGS)
+def test_image_patch_rejects_repeated_machine_annotation_id(
+    db_setup, api_client1, project1, image, classifier, benthic_attribute_1, spell
+):
+    point = Point.objects.create(image=image, row=0, column=0)
+    annotation = Annotation.objects.create(
+        classifier=classifier,
+        point=point,
+        benthic_attribute=benthic_attribute_1,
+        score=80,
+        is_confirmed=False,
+        is_machine_created=True,
+    )
+    repeated = [
+        {"id": str(annotation.pk), "is_confirmed": False},
+        {"id": spell(annotation.pk), "is_confirmed": True},
+    ]
+    payload = {"points": [{"id": str(point.pk), "annotations": repeated}]}
+    url = reverse("image-detail", kwargs={"project_pk": str(project1.pk), "pk": str(image.pk)})
+    response = api_client1.patch(url, payload, format="json")
+    assert response.status_code == 400
+    assert "listed more than once" in str(response.json())
+    annotation.refresh_from_db()
+    assert annotation.is_confirmed is False
