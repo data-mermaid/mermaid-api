@@ -1,7 +1,7 @@
 import uuid
 
 from django.db import transaction
-from rest_framework.exceptions import NotFound
+from rest_framework.exceptions import NotFound, PermissionDenied
 
 from ..mocks import MockRequest
 from ..models import AuditRecord, Project
@@ -104,7 +104,14 @@ def edit_transect_method(serializer_class, collect_record_owner, request, instan
         raise NotFound()
     # Save the project once, not once per cascaded observation/observer row.
     with defer_project_updated_on():
-        defer_project_save(lock_project(instance))
+        # Re-check the lock on the row we just locked: the permission ran before this
+        # select_for_update, so a concurrent OPEN -> LOCKED could have committed in between.
+        project = lock_project(instance)
+        if not project.is_open:
+            from ..resources.project import LOCKED_PROJECT_WRITE_MSG
+
+            raise PermissionDenied(LOCKED_PROJECT_WRITE_MSG)
+        defer_project_save(project)
         collect_record = transect_method_to_collect_record(
             serializer_class, instance, collect_record_owner, protocol
         )

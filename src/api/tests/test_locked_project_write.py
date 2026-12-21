@@ -362,3 +362,30 @@ def test_admin_can_still_read_sample_unit_on_locked_project(
         kwargs={"project_pk": str(project1.pk), "pk": str(belt_fish1.pk)},
     )
     assert api_client1.get(url).status_code == 200
+
+
+def test_create_project_locked_rolls_back_when_member_save_blocked(db_setup, api_client1, profile2):
+    # A project created already-LOCKED blocks the member save (adding a member grants read
+    # access). The whole create must roll back, leaving no orphan project with only the owner.
+    payload = {
+        "project": {"name": "locked-on-create", "status": Project.LOCKED},
+        "profiles": [{"profile": str(profile2.pk), "role": ProjectProfile.COLLECTOR}],
+    }
+    response = api_client1.post(reverse("project-create-project"), payload, format="json")
+    assert response.status_code == 403
+    assert not Project.objects.filter(name="locked-on-create").exists()
+
+
+def test_unauthenticated_write_does_not_reveal_project_existence(
+    db_setup, api_client_public, project1, project_profile1
+):
+    # The lock permission must not run get_project before the auth check, or an unknown
+    # project would 404 while an existing one 401s, revealing which UUIDs exist.
+    existing = api_client_public.post(
+        reverse("psite-list", kwargs={"project_pk": str(project1.pk)}), {}, format="json"
+    )
+    missing = api_client_public.post(
+        reverse("psite-list", kwargs={"project_pk": str(uuid.uuid4())}), {}, format="json"
+    )
+    assert existing.status_code == missing.status_code
+    assert existing.status_code != 404

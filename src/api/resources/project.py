@@ -168,9 +168,12 @@ class ProjectSerializer(BaseProjectSerializer):
         pp.save()
         return p
 
+    @transaction.atomic
     def update(self, instance, validated_data):
-        # In the serializer so it covers REST and sync push. Locking still works: the
-        # instance is still open while being locked; unlocking is a staff/admin action.
+        # In the serializer so it covers REST and sync push. Re-read under a row lock so a
+        # concurrent lock (OPEN -> LOCKED) committed after get_object() is still seen here.
+        # Locking still works: the row is open while being locked; unlocking is a staff action.
+        instance = Project.objects.select_for_update().get(pk=instance.pk)
         if not instance.is_open:
             raise exceptions.PermissionDenied(LOCKED_PROJECT_WRITE_MSG)
 
@@ -419,6 +422,7 @@ class ProjectViewSet(BaseApiViewSet):
             profile = user.profile
             return qs.filter(profiles__profile=profile)
 
+    @transaction.atomic
     @action(
         detail=False,
         methods=["post"],

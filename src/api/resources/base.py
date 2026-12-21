@@ -679,9 +679,12 @@ class BaseAttributeApiViewSet(BaseApiViewSet):
         serializer.save(status=APPROVAL_STATUSES[-1][0])
 
 
-PROJECT_DATA_PERMISSION = ProjectNotLockedWritePermission & (
+# Auth-checking permissions first: they reject an unauthenticated request before the
+# lock check runs get_project, so a write to an unknown vs existing project can't be told
+# apart by 404-vs-401.
+PROJECT_DATA_PERMISSION = (
     ProjectDataReadOnlyPermission | ProjectDataCollectorPermission | ProjectDataAdminPermission
-)
+) & ProjectNotLockedWritePermission
 
 
 class BaseProjectApiViewSet(BaseApiViewSet):
