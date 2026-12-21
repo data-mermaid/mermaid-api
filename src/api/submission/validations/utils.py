@@ -7,7 +7,6 @@ from ...models import (
     BleachingQuadratCollection,
     HabitatComplexity,
 )
-from ...utils import to_uuid
 
 # Shared protocol mappings used across validators
 PROTOCOL_MODEL_MAP = {
@@ -29,7 +28,3 @@ PROTOCOL_SAMPLE_EVENT_PATH = {
     "benthicpqt": "quadrat_transect__sample_event",
     "macroinvertebrate": "transect__sample_event",
 }
-
-
-def valid_id(uuid):
-    return uuid if to_uuid(uuid) else None

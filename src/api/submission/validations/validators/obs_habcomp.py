@@ -1,5 +1,5 @@
 from ....models import HabitatComplexityScore
-from ..utils import valid_id
+from ....utils import uuid_str_or_none
 from .base import ERROR, OK, BaseValidator, validate_list, validator_result
 
 
@@ -20,7 +20,7 @@ class ScoreValidator(BaseValidator):
 
     @validator_result
     def __call__(self, collect_record, **kwargs):
-        score = valid_id(self.get_value(collect_record, self.score_path))
+        score = uuid_str_or_none(self.get_value(collect_record, self.score_path))
 
         if score not in self.valid_scores:
             return ERROR, self.INVALID_SCORE

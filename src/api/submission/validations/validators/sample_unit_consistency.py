@@ -23,8 +23,8 @@ from ....models import (
     InvertBeltTransect,
     SampleEvent,
 )
+from ....utils import to_uuid
 from ..statuses import OK, WARN
-from ..utils import valid_id
 from .base import BaseValidator, validator_result
 
 
@@ -40,8 +40,8 @@ class SampleEventConsistencyValidator(BaseValidator):
         Extract sample event identifiers and look up the sample event.
         Returns the sample_event if found, or None if validation should be skipped.
         """
-        site_id = valid_id(self.get_value(collect_record, self.site_path))
-        management_id = valid_id(self.get_value(collect_record, self.management_path))
+        site_id = to_uuid(self.get_value(collect_record, self.site_path))
+        management_id = to_uuid(self.get_value(collect_record, self.management_path))
         sample_date_str = self.get_value(collect_record, self.sample_date_path)
 
         if not site_id or not management_id or not sample_date_str:
@@ -186,14 +186,14 @@ class DifferentTransectWidthValidator(SampleEventConsistencyValidator):
     @validator_result
     def __call__(self, collect_record, **kwargs):
         sample_event = self._get_sample_event(collect_record)
-        width_id = valid_id(self.get_value(collect_record, self.width_path))
+        width_id = to_uuid(self.get_value(collect_record, self.width_path))
         if not sample_event or not width_id:
             return OK
 
         for fb_su in self._get_sibling_sample_units(
             collect_record, sample_event, FishBeltTransect, "sample_event"
         ):
-            other_width_id = valid_id(fb_su.width_id)
+            other_width_id = fb_su.width_id
             if other_width_id:
                 other_width_id = str(other_width_id)
                 width_id = str(width_id)
@@ -226,7 +226,7 @@ class DifferentInvertTransectWidthValidator(SampleEventConsistencyValidator):
     @validator_result
     def __call__(self, collect_record, **kwargs):
         sample_event = self._get_sample_event(collect_record)
-        width_id = valid_id(self.get_value(collect_record, self.width_path))
+        width_id = to_uuid(self.get_value(collect_record, self.width_path))
         if not sample_event or not width_id:
             return OK
 
@@ -234,7 +234,7 @@ class DifferentInvertTransectWidthValidator(SampleEventConsistencyValidator):
         for su in self._get_sibling_sample_units(
             collect_record, sample_event, InvertBeltTransect, "sample_event"
         ):
-            other_width_id = valid_id(su.width_id)
+            other_width_id = su.width_id
             if other_width_id:
                 if str(other_width_id) != width_id:
                     return (

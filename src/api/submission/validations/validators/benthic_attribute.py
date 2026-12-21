@@ -1,15 +1,9 @@
 from django.db import connection
 
-from ....utils import to_uuid
+from ....utils import uuid_str_or_none
 from .base import BaseValidator
 
 ATTRIBUTE_CATEGORIES_CACHE = "benthic_attribute_categories"
-
-
-def normalize_attribute_id(value):
-    """Canonical (lowercase) string form of a benthic attribute id, or None if it isn't a UUID."""
-    u = to_uuid(value)
-    return str(u) if u else None
 
 
 class BenthicAttributeCategoryMixin:
@@ -21,7 +15,7 @@ class BenthicAttributeCategoryMixin:
     """
 
     def get_attribute_categories(self: BaseValidator, collect_record, attribute_ids):
-        attribute_ids = {normalize_attribute_id(attr_id) for attr_id in attribute_ids} - {None}
+        attribute_ids = {uuid_str_or_none(attr_id) for attr_id in attribute_ids} - {None}
         cache = self.get_run_cache(collect_record, ATTRIBUTE_CATEGORIES_CACHE)
         missing_ids = [attr_id for attr_id in attribute_ids if attr_id not in cache]
         if missing_ids:
@@ -51,7 +45,7 @@ class BenthicAttributeCategoryMixin:
     @staticmethod
     def attribute_category(attribute_id, categories):
         """Category name for an attribute id, or None if the id isn't valid or doesn't exist."""
-        attr_id = normalize_attribute_id(attribute_id)
+        attr_id = uuid_str_or_none(attribute_id)
         if attr_id is None:
             return None
         return categories.get(attr_id)

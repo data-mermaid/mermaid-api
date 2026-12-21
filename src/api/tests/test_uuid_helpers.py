@@ -6,9 +6,7 @@ from rest_framework.exceptions import ParseError
 
 from api.exceptions import check_uuid
 from api.models import FISHBELT_PROTOCOL, CollectRecord
-from api.submission.validations.utils import valid_id
-from api.submission.validations.validators.benthic_attribute import normalize_attribute_id
-from api.utils import is_uuid, normalize_uuid, to_uuid
+from api.utils import is_uuid, normalize_uuid, to_uuid, uuid_str_or_none
 from api.utils.project import create_collecting_summary
 from tools.management.commands.check_gfcr_data import Command as CheckGFCRDataCommand
 from tools.metrics import tag_project_id
@@ -79,23 +77,13 @@ def test_check_uuid_invalid_raises_parse_error(value):
 
 
 @pytest.mark.parametrize("value", VALID_INPUTS)
-def test_valid_id_returns_input_unchanged(value):
-    assert valid_id(value) is value
+def test_uuid_str_or_none_valid(value):
+    assert uuid_str_or_none(value) == UUID_STR
 
 
 @pytest.mark.parametrize("value", INVALID_INPUTS)
-def test_valid_id_invalid(value):
-    assert valid_id(value) is None
-
-
-@pytest.mark.parametrize("value", VALID_INPUTS)
-def test_normalize_attribute_id_valid(value):
-    assert normalize_attribute_id(value) == UUID_STR
-
-
-@pytest.mark.parametrize("value", INVALID_INPUTS)
-def test_normalize_attribute_id_invalid(value):
-    assert normalize_attribute_id(value) is None
+def test_uuid_str_or_none_invalid(value):
+    assert uuid_str_or_none(value) is None
 
 
 @pytest.mark.parametrize("value", VALID_INPUTS)
