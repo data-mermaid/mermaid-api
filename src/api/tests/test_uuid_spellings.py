@@ -2,12 +2,20 @@
 behave the same whichever valid spelling is used, and malformed ids must not crash."""
 
 import uuid
+from copy import deepcopy
 from unittest.mock import patch
 
 import pytest
 from django.urls import reverse
 
-from api.models import FISHBELT_PROTOCOL, Annotation, CollectRecord, InvertSpecies, Point
+from api.models import (
+    FISHBELT_PROTOCOL,
+    Annotation,
+    CollectRecord,
+    GrowthForm,
+    InvertSpecies,
+    Point,
+)
 from api.resources.collect_record import CollectRecordSerializer
 from api.submission.validations import ERROR, OK, WARN
 from api.submission.validations.validators import (
@@ -66,7 +74,8 @@ def _invert_size_validator():
 
 
 def _fish_record(collect_record, fish_attribute, **obs):
-    record = CollectRecordSerializer(instance=collect_record).data
+    # The serializer returns the instance's own data dict, so copy it before changing it.
+    record = deepcopy(CollectRecordSerializer(instance=collect_record).data)
     record["data"]["obs_belt_fishes"] = [
         {"id": "obs1", "fish_attribute": fish_attribute, "count": 10, "size": 17.5, **obs}
     ]
@@ -264,6 +273,34 @@ def test_image_patch_rejects_invalid_growth_form_on_unchanged_annotation(
         "id": str(annotation.pk),
         "benthic_attribute": str(benthic_attribute_1.pk),
         "growth_form": "nope",
+        "is_confirmed": annotation.is_confirmed,
+    }
+    payload = {"points": [{"id": str(point.pk), "annotations": [anno_data]}]}
+    url = reverse("image-detail", kwargs={"project_pk": str(project1.pk), "pk": str(image.pk)})
+    response = api_client1.patch(url, payload, format="json")
+    assert response.status_code == 400
+    assert "growth_form" in response.json()
+
+
+def test_image_patch_does_not_match_integer_growth_form(
+    db_setup, api_client1, project1, image, benthic_attribute_1
+):
+    # The digits of this integer spell the stored id, but as a UUID it is a different value.
+    growth_form = GrowthForm.objects.create(
+        id="11111111-1111-4111-8111-111111111111", name="Integer-like"
+    )
+    point = Point.objects.create(image=image, row=0, column=0)
+    annotation = Annotation.objects.create(
+        point=point,
+        benthic_attribute=benthic_attribute_1,
+        growth_form=growth_form,
+        score=100,
+        is_machine_created=False,
+    )
+    anno_data = {
+        "id": str(annotation.pk),
+        "benthic_attribute": str(benthic_attribute_1.pk),
+        "growth_form": int(growth_form.id.replace("-", "")),
         "is_confirmed": annotation.is_confirmed,
     }
     payload = {"points": [{"id": str(point.pk), "annotations": [anno_data]}]}

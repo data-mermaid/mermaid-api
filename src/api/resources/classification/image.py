@@ -21,7 +21,7 @@ from ...models import (
 )
 from ...models.classification import get_image_bucket
 from ...permissions import cached_lookup
-from ...utils import normalize_uuid, to_uuid, truthy
+from ...utils import to_uuid, truthy
 from ...utils.classification import classify_image_job, create_classification_status
 from ..base import (
     PROJECT_DATA_PERMISSION,
@@ -345,12 +345,10 @@ class ImageViewSet(BaseProjectApiViewSet):
 
     def _is_user_annotation_unchanged(self, instance, annotation_data):
         is_confirmed = self._validate_boolean("is_confirmed", annotation_data.get("is_confirmed"))
-        growth_form = annotation_data.get("growth_form")
+        growth_form_id = self._validate_growth_form_id(annotation_data)
         return (
             instance.benthic_attribute_id == to_uuid(annotation_data.get("benthic_attribute"))
-            # normalize_uuid, so an invalid growth form differs from no growth form
-            and (normalize_uuid(growth_form) if growth_form else None)
-            == (str(instance.growth_form_id) if instance.growth_form_id else None)
+            and instance.growth_form_id == growth_form_id
             and instance.is_confirmed == is_confirmed
         )
 
@@ -362,6 +360,12 @@ class ImageViewSet(BaseProjectApiViewSet):
 
     def _validate_boolean(self, field_name, value):
         return self._run_field(serializers.BooleanField(), field_name, value or False)
+
+    def _validate_growth_form_id(self, annotation_data):
+        growth_form = annotation_data.get("growth_form")
+        if growth_form in (None, ""):
+            return None
+        return self._run_field(serializers.UUIDField(), "growth_form", growth_form)
 
     def _load_by_ids(self, model, field_name, ids):
         if not ids:
@@ -392,12 +396,8 @@ class ImageViewSet(BaseProjectApiViewSet):
             )
             benthic_attribute_ids.add(benthic_attribute_id)
 
-            growth_form = annotation_data.get("growth_form")
-            growth_form_id = None
-            if growth_form not in (None, ""):
-                growth_form_id = self._run_field(
-                    serializers.UUIDField(), "growth_form", growth_form
-                )
+            growth_form_id = self._validate_growth_form_id(annotation_data)
+            if growth_form_id is not None:
                 growth_form_ids.add(growth_form_id)
 
             is_confirmed = self._validate_boolean(
