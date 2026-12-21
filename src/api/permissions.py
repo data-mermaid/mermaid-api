@@ -10,6 +10,7 @@ from rest_framework.request import Request
 from .exceptions import check_uuid
 from .models import APIKey, CollectRecord, Project, ProjectProfile
 from .models.base import PROPOSED
+from .utils import normalize_uuid
 
 
 class AuthenticatedReadOnlyPermission(permissions.BasePermission):
@@ -176,22 +177,40 @@ def data_policy_permission(request, view, project_policy):
     return False
 
 
-# get the project pk for use in determining
-# user permissions for project-related data
+# Project pk used for project permission checks. The URL is authoritative; a body
+# that names a different project is a BOLA attempt and is rejected.
 def get_project_pk(request, view):
     data = request.data or {}
     kwargs = view.kwargs or {}
 
-    pk = None
-    if "project_pk" in kwargs:  # project pk from nested drf url
-        pk = kwargs["project_pk"]
-    elif "pk" in kwargs:  # project pk from project endpoint itself
-        pk = kwargs["pk"]
-    # project pk from attribute of data submitted.
-    # Don't let users submit data related to another project.
-    if "project" in data:
-        pk = data["project"]
-    return pk
+    url_pk = None
+    if "project_pk" in kwargs:  # nested drf url
+        url_pk = kwargs["project_pk"]
+    elif "pk" in kwargs:  # project endpoint itself
+        url_pk = kwargs["pk"]
+
+    if url_pk is not None:
+        for body_pk in _body_project_pks(data):
+            if normalize_uuid(body_pk) != normalize_uuid(url_pk):
+                raise PermissionDenied("Request body project does not match the URL project.")
+        return url_pk
+
+    # No project in the URL (e.g. sync push): fall back to the body.
+    if isinstance(data, dict) and "project" in data:
+        return data["project"]
+    return None
+
+
+def _body_project_pks(data):
+    """Yield every "project" value in a request body (a single object, or each
+    element of a bulk list payload)."""
+    if isinstance(data, dict):
+        if "project" in data and data["project"] is not None:
+            yield data["project"]
+    elif isinstance(data, list):
+        for item in data:
+            if isinstance(item, dict) and item.get("project") is not None:
+                yield item["project"]
 
 
 class ProjectDataPermission(permissions.BasePermission):

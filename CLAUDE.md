@@ -218,7 +218,7 @@ GFCR is a separate feature from the survey protocols. Models are in `src/api/mod
 
 ### Validating UUIDs
 
-To validate a UUID in a serializer or view, use DRF's `serializers.UUIDField` or `PrimaryKeyRelatedField`. Elsewhere, use `api.utils.to_uuid` (returns `UUID | None`) or `api.exceptions.check_uuid` (raises `ParseError`). Do not add new UUID-parsing helpers.
+To validate a UUID in a serializer or view, use DRF's `serializers.UUIDField` or `PrimaryKeyRelatedField`. Elsewhere, use `api.utils.to_uuid` (returns `UUID | None`) or `api.exceptions.check_uuid` (raises `ParseError`). To compare two ids that may be spelled differently, use `api.utils.normalize_uuid`. Do not add new UUID-parsing helpers.
 
 ### Adding a New Protocol
 

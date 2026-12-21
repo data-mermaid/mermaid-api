@@ -291,6 +291,16 @@ def is_uuid(val):
     return to_uuid(val) is not None
 
 
+def normalize_uuid(value):
+    """Canonical UUID string so equivalent spellings (e.g. uppercase) compare
+    equal; None and non-UUID values keep their form."""
+    if value is None:
+        return None
+    value = str(value)
+    u = to_uuid(value)
+    return str(u) if u else value
+
+
 def delete_file(file_path):
     path = Path(file_path)
     try:

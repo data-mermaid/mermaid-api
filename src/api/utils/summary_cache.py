@@ -296,7 +296,7 @@ def add_project_to_queue(project_id, skip_test_project=False):
             ("project_id", "processing", "attempts", "created_on")
             VALUES (%s, false, 0, now())
             ON CONFLICT (project_id, processing)
-            DO NOTHING;
+            DO UPDATE SET attempts = 0, created_on = now();
             """
 
             cursor.execute(sql, [project_id])

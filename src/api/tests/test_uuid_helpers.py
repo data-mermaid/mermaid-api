@@ -8,7 +8,7 @@ from api.exceptions import check_uuid
 from api.models import FISHBELT_PROTOCOL, CollectRecord
 from api.submission.validations.utils import valid_id
 from api.submission.validations.validators.benthic_attribute import normalize_attribute_id
-from api.utils import is_uuid, to_uuid
+from api.utils import is_uuid, normalize_uuid, to_uuid
 from api.utils.project import create_collecting_summary
 from tools.management.commands.check_gfcr_data import Command as CheckGFCRDataCommand
 from tools.metrics import tag_project_id
@@ -96,6 +96,17 @@ def test_normalize_attribute_id_valid(value):
 @pytest.mark.parametrize("value", INVALID_INPUTS)
 def test_normalize_attribute_id_invalid(value):
     assert normalize_attribute_id(value) is None
+
+
+@pytest.mark.parametrize("value", VALID_INPUTS)
+def test_normalize_uuid_valid(value):
+    assert normalize_uuid(value) == UUID_STR
+
+
+@pytest.mark.parametrize("value", INVALID_INPUTS)
+def test_normalize_uuid_invalid_keeps_its_form(value):
+    # The cross-project guards compare these, so invalid ids must stay distinct, not become None.
+    assert normalize_uuid(value) == (None if value is None else str(value))
 
 
 def _gfcr_uuid_type():
