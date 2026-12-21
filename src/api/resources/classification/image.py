@@ -21,7 +21,7 @@ from ...models import (
 )
 from ...models.classification import get_image_bucket
 from ...permissions import cached_lookup
-from ...utils import normalize_uuid, truthy
+from ...utils import normalize_uuid, to_uuid, truthy
 from ...utils.classification import classify_image_job, create_classification_status
 from ..base import (
     PROJECT_DATA_PERMISSION,
@@ -300,7 +300,7 @@ class ImageViewSet(BaseProjectApiViewSet):
             raise ValidationError("'annotations' is required.")
 
         point_id = point_data.get("id")
-        point = points_by_id.get(normalize_uuid(point_id))
+        point = points_by_id.get(to_uuid(point_id))
         if point is None:
             raise ValidationError(f"Point ({point_id}) is missing")
 
@@ -320,10 +320,8 @@ class ImageViewSet(BaseProjectApiViewSet):
         keep_ids = []
         for point_data in points:
             for anno in point_data.get("annotations") or []:
-                instance = annotations_by_id.get(normalize_uuid(anno.get("id")))
-                if instance is not None and str(instance.point_id) == normalize_uuid(
-                    point_data.get("id")
-                ):
+                instance = annotations_by_id.get(to_uuid(anno.get("id")))
+                if instance is not None and instance.point_id == to_uuid(point_data.get("id")):
                     keep_ids.append(instance.id)
 
         Annotation.objects.filter(point_id__in=point_ids, is_machine_created=False).exclude(
@@ -349,8 +347,8 @@ class ImageViewSet(BaseProjectApiViewSet):
         is_confirmed = self._validate_boolean("is_confirmed", annotation_data.get("is_confirmed"))
         growth_form = annotation_data.get("growth_form")
         return (
-            str(instance.benthic_attribute_id)
-            == normalize_uuid(annotation_data.get("benthic_attribute"))
+            instance.benthic_attribute_id == to_uuid(annotation_data.get("benthic_attribute"))
+            # normalize_uuid, so an invalid growth form differs from no growth form
             and (normalize_uuid(growth_form) if growth_form else None)
             == (str(instance.growth_form_id) if instance.growth_form_id else None)
             and instance.is_confirmed == is_confirmed
@@ -477,15 +475,8 @@ class ImageViewSet(BaseProjectApiViewSet):
             serializer.is_valid(raise_exception=True)
 
             point_ids = [pnt.get("id") for pnt in points if pnt.get("id")]
-            points_by_id = {
-                str(pid): pnt
-                for pid, pnt in Point.objects.filter(image_id=pk, id__in=point_ids)
-                .in_bulk()
-                .items()
-            }
-            annotations_by_id = {
-                str(anno.id): anno for anno in Annotation.objects.filter(point_id__in=point_ids)
-            }
+            points_by_id = Point.objects.filter(image_id=pk, id__in=point_ids).in_bulk()
+            annotations_by_id = Annotation.objects.filter(point_id__in=point_ids).in_bulk()
             self._delete_stale_user_annotations(points, point_ids, annotations_by_id)
 
             to_confirm_ids = []
@@ -498,7 +489,7 @@ class ImageViewSet(BaseProjectApiViewSet):
                 self._check_only_one_confirmed_annotation(annotations)
 
                 for annotation_data in annotations:
-                    anno_instance = annotations_by_id.get(normalize_uuid(annotation_data.get("id")))
+                    anno_instance = annotations_by_id.get(to_uuid(annotation_data.get("id")))
                     if anno_instance is not None and anno_instance.point_id != point.id:
                         anno_instance = None
 

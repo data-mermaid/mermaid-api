@@ -216,9 +216,16 @@ Permission classes are in `src/api/permissions.py`. Key ones: `ProjectDataReadOn
 
 GFCR is a separate feature from the survey protocols. Models are in `src/api/models/gfcr.py` (`GFCRIndicatorSet` and related), endpoints in `src/api/resources/gfcr.py`. GFCR data is associated with projects and has its own indicator set structure (report vs. target types, annual indicators).
 
-### Validating UUIDs
+### Handling UUIDs
 
-To validate a UUID in a serializer or view, use DRF's `serializers.UUIDField` or `PrimaryKeyRelatedField`. Elsewhere, use `api.utils.to_uuid` (returns `UUID | None`) or `api.exceptions.check_uuid` (raises `ParseError`). Client-supplied ids may be spelled differently (e.g. uppercase), so never compare them as raw strings: use `api.utils.uuid_str_or_none` to look one up in a dict or set keyed by `str(pk)`, or `api.utils.normalize_uuid` where invalid values must stay distinct. Do not add new UUID-parsing helpers.
+Convert client-supplied ids to `UUID` where you read them, compare them as `UUID`s, and use `str()` only for output. Never compare them as raw strings: the same id can be spelled differently (e.g. uppercase). Key lookups by `obj.pk`, not `str(obj.pk)`.
+
+- In a serializer or view, prefer DRF's `serializers.UUIDField` or `PrimaryKeyRelatedField`.
+- `api.utils.to_uuid` returns a `UUID`, or `None` if the value is invalid. This is the default elsewhere.
+- `api.exceptions.check_uuid` raises `ParseError` (400) if the value is invalid.
+- `api.utils.normalize_uuid` returns a string, and keeps invalid values distinct. Use it only where two different invalid ids must not compare equal, e.g. the cross-project guards.
+
+Do not add new UUID-parsing helpers.
 
 ### Adding a New Protocol
 

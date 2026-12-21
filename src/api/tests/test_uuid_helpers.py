@@ -6,7 +6,7 @@ from rest_framework.exceptions import ParseError
 
 from api.exceptions import check_uuid
 from api.models import FISHBELT_PROTOCOL, CollectRecord
-from api.utils import is_uuid, normalize_uuid, to_uuid, uuid_str_or_none
+from api.utils import normalize_uuid, to_uuid
 from api.utils.project import create_collecting_summary
 from tools.management.commands.check_gfcr_data import Command as CheckGFCRDataCommand
 from tools.metrics import tag_project_id
@@ -54,17 +54,6 @@ def test_to_uuid_invalid(value):
 
 
 @pytest.mark.parametrize("value", VALID_INPUTS)
-def test_is_uuid_valid(value):
-    assert is_uuid(value) is True
-
-
-@pytest.mark.parametrize("value", INVALID_INPUTS)
-def test_is_uuid_invalid(value):
-    # Non-string input used to raise AttributeError (int, dict, list).
-    assert is_uuid(value) is False
-
-
-@pytest.mark.parametrize("value", VALID_INPUTS)
 def test_check_uuid_returns_input_unchanged(value):
     assert check_uuid(value) is value
 
@@ -74,16 +63,6 @@ def test_check_uuid_invalid_raises_parse_error(value):
     with pytest.raises(ParseError) as exc_info:
         check_uuid(value)
     assert str(exc_info.value.detail) == f"'{value}' is not a valid uuid"
-
-
-@pytest.mark.parametrize("value", VALID_INPUTS)
-def test_uuid_str_or_none_valid(value):
-    assert uuid_str_or_none(value) == UUID_STR
-
-
-@pytest.mark.parametrize("value", INVALID_INPUTS)
-def test_uuid_str_or_none_invalid(value):
-    assert uuid_str_or_none(value) is None
 
 
 @pytest.mark.parametrize("value", VALID_INPUTS)

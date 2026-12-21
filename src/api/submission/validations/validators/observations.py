@@ -1,4 +1,4 @@
-from ....utils import uuid_str_or_none
+from ....utils import to_uuid
 from .base import OK, WARN, BaseValidator, validator_result
 from .benthic_attribute import BenthicAttributeCategoryMixin
 
@@ -58,7 +58,7 @@ class AllAttributesSameCategoryValidator(BenthicAttributeCategoryMixin, BaseVali
 
         benthic_attr_ids = []
         for ob in obs_benthics:
-            attr_id = uuid_str_or_none(ob.get("attribute"))
+            attr_id = to_uuid(ob.get("attribute"))
             if attr_id is not None:
                 benthic_attr_ids.append(attr_id)
         if len(benthic_attr_ids) < 2:

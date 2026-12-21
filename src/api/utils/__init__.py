@@ -287,19 +287,12 @@ def to_uuid(value):
         return None
 
 
-def uuid_str_or_none(value):
-    """Canonical (lowercase) string form of a UUID, or None if value isn't a valid UUID."""
-    u = to_uuid(value)
-    return str(u) if u else None
-
-
-def is_uuid(val):
-    return to_uuid(val) is not None
-
-
 def normalize_uuid(value):
     """Canonical UUID string so equivalent spellings (e.g. uppercase) compare
-    equal; None and non-UUID values keep their form."""
+    equal; None and non-UUID values keep their form.
+
+    Only for comparisons where two different invalid values must not be equal, as they
+    would be if to_uuid turned both into None. Otherwise compare to_uuid results."""
     if value is None:
         return None
     value = str(value)

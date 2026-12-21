@@ -2,6 +2,7 @@
 behave the same whichever valid spelling is used, and malformed ids must not crash."""
 
 import uuid
+from unittest.mock import patch
 
 import pytest
 from django.urls import reverse
@@ -248,3 +249,37 @@ def test_image_patch_keeps_user_annotation(
 def test_missing_collect_records_malformed_id(db_setup, api_client1, project1, malformed):
     url = reverse("collectrecords-missing", args=[str(project1.pk)])
     assert api_client1.post(url, {"id": [malformed]}, format="json").status_code == 400
+
+
+def test_image_patch_rejects_invalid_growth_form_on_unchanged_annotation(
+    db_setup, api_client1, project1, image, benthic_attribute_1
+):
+    # An invalid growth form must not be mistaken for the stored "no growth form".
+    point = Point.objects.create(image=image, row=0, column=0)
+    annotation = Annotation.objects.create(
+        point=point, benthic_attribute=benthic_attribute_1, score=100, is_machine_created=False
+    )
+    anno_data = {
+        "id": str(annotation.pk),
+        "benthic_attribute": str(benthic_attribute_1.pk),
+        "growth_form": "nope",
+        "is_confirmed": annotation.is_confirmed,
+    }
+    payload = {"points": [{"id": str(point.pk), "annotations": [anno_data]}]}
+    url = reverse("image-detail", kwargs={"project_pk": str(project1.pk), "pk": str(image.pk)})
+    response = api_client1.patch(url, payload, format="json")
+    assert response.status_code == 400
+    assert "growth_form" in response.json()
+
+
+@pytest.mark.parametrize("spell", SPELLINGS)
+def test_copy_demo_project_id(db_setup, api_client1, project1, project_profile1, project4, spell):
+    # profile1 is not a member of project4, so the copy only works if it is seen as the demo project.
+    with patch("api.resources.project.settings") as mock_settings:
+        mock_settings.DEMO_PROJECT_ID = str(project4.pk)
+        response = api_client1.post(
+            reverse("project-copy-project"),
+            {"new_project_name": "copied", "original_project_id": spell(project4.pk)},
+            format="json",
+        )
+    assert response.status_code == 200, response.content

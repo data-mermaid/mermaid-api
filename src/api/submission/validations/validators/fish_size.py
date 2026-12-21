@@ -1,5 +1,5 @@
 from ....models import FishAttribute, FishSize
-from ....utils import to_uuid, uuid_str_or_none
+from ....utils import to_uuid
 from .base import ERROR, OK, WARN, BaseValidator, validator_result
 
 
@@ -27,9 +27,7 @@ class FishSizeValidator(BaseValidator):
         code = None
         context = {"observation_id": obs.get("id")}
         try:
-            fish_attribute_id = uuid_str_or_none(
-                self.get_value(obs, self.observation_fish_attribute_path)
-            )
+            fish_attribute_id = to_uuid(self.get_value(obs, self.observation_fish_attribute_path))
             fish_size = float(self.get_value(obs, self.observation_size_path))
 
             if fish_size <= 0:
@@ -65,10 +63,10 @@ class FishSizeValidator(BaseValidator):
     def __call__(self, collect_record, **kwargs):
         observations = self.get_value(collect_record, self.observations_path) or []
         fish_attribute_ids = {
-            uuid_str_or_none(o.get(self.observation_fish_attribute_path)) for o in observations
+            to_uuid(o.get(self.observation_fish_attribute_path)) for o in observations
         } - {None}
         max_fish_length_lookup = {
-            str(fa.pk): fa.get_max_length()
+            fa.pk: fa.get_max_length()
             for fa in FishAttribute.objects.filter(id__in=fish_attribute_ids).select_related(
                 "fishgrouping", "fishfamily", "fishgenus", "fishspecies"
             )

@@ -1,5 +1,5 @@
 from ....models import InvertAttribute, InvertSize
-from ....utils import to_uuid, uuid_str_or_none
+from ....utils import to_uuid
 from .base import ERROR, OK, WARN, BaseValidator, validator_result
 
 
@@ -105,7 +105,7 @@ class InvertSizeValidator(BaseValidator):
     @validator_result
     def check_invert_size(self, obs, max_length_lookup, invert_size_bins=None):
         context = {"observation_id": obs.get("id")}
-        attr_id = uuid_str_or_none(self.get_value(obs, self.observation_attribute_path))
+        attr_id = to_uuid(self.get_value(obs, self.observation_attribute_path))
         size_raw = self.get_value(obs, self.observation_size_path)
 
         if size_raw is None:
@@ -138,8 +138,7 @@ class InvertSizeValidator(BaseValidator):
     def __call__(self, collect_record, **kwargs):
         observations = self.get_value(collect_record, self.observations_path) or []
         attr_ids = {
-            uuid_str_or_none(self.get_value(obs, self.observation_attribute_path))
-            for obs in observations
+            to_uuid(self.get_value(obs, self.observation_attribute_path)) for obs in observations
         } - {None}
 
         attr_instances = InvertAttribute.objects.select_related(
@@ -163,7 +162,7 @@ class InvertSizeValidator(BaseValidator):
                 if subattr is not None:
                     ml = subattr.max_length
                     if ml is not None:
-                        max_length_lookup[str(attr.pk)] = float(ml)
+                        max_length_lookup[attr.pk] = float(ml)
                     break
 
         invert_size_bins = None
