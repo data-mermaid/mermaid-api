@@ -58,8 +58,8 @@ from . import (
     delete_instance_and_related_objects,
     get_subclasses,
     get_value,
-    is_uuid,
     s3 as s3_utils,
+    uuid_str_or_none,
 )
 from .classification import create_annotations_files_job
 from .email import emails_with_accounts, mermaid_email
@@ -535,12 +535,14 @@ def create_collecting_summary(project):
     site_ids = []
     mr_ids = []
     for collect_record in collect_records:
-        site_id = get_value(collect_record.data or {}, "sample_event.site", ".")
-        if is_uuid(site_id) is False:
+        site_id = uuid_str_or_none(get_value(collect_record.data or {}, "sample_event.site", "."))
+        if site_id is None:
             continue
         site_ids.append(site_id)
-        mr_id = get_value(collect_record.data or {}, "sample_event.management", ".")
-        if is_uuid(mr_id) is False:
+        mr_id = uuid_str_or_none(
+            get_value(collect_record.data or {}, "sample_event.management", ".")
+        )
+        if mr_id is None:
             continue
         mr_ids.append(mr_id)
 
@@ -561,10 +563,10 @@ def create_collecting_summary(project):
         protocols[protocol] = None
 
         profile = collect_record.profile
-        site_id = get_value(data, "sample_event.site", ".")
+        site_id = uuid_str_or_none(get_value(data, "sample_event.site", "."))
         if site_id not in site_lookup:
             site_id = DEFAULT_SITE_ID
-        mr_id = get_value(data, "sample_event.management", ".")
+        mr_id = uuid_str_or_none(get_value(data, "sample_event.management", "."))
         if mr_id not in mr_lookup:
             mr_id = DEFAULT_MR_ID
 
@@ -714,13 +716,13 @@ def _copy_collect_records(original_project, new_project, site_id_map, management
         new_data = copy.deepcopy(cr.data) if cr.data else {}
 
         if new_data.get("sample_event"):
-            old_site = new_data["sample_event"].get("site")
-            if old_site and str(old_site) in site_id_map:
-                new_data["sample_event"]["site"] = site_id_map[str(old_site)]
+            old_site = uuid_str_or_none(new_data["sample_event"].get("site"))
+            if old_site in site_id_map:
+                new_data["sample_event"]["site"] = site_id_map[old_site]
 
-            old_mgmt = new_data["sample_event"].get("management")
-            if old_mgmt and str(old_mgmt) in management_id_map:
-                new_data["sample_event"]["management"] = management_id_map[str(old_mgmt)]
+            old_mgmt = uuid_str_or_none(new_data["sample_event"].get("management"))
+            if old_mgmt in management_id_map:
+                new_data["sample_event"]["management"] = management_id_map[old_mgmt]
 
         # Preserve original observers - don't replace them
 

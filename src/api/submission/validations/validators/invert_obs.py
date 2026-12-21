@@ -1,4 +1,5 @@
 from ....models import InvertAttribute, InvertSize
+from ....utils import to_uuid, uuid_str_or_none
 from .base import ERROR, OK, WARN, BaseValidator, validator_result
 
 
@@ -104,7 +105,7 @@ class InvertSizeValidator(BaseValidator):
     @validator_result
     def check_invert_size(self, obs, max_length_lookup, invert_size_bins=None):
         context = {"observation_id": obs.get("id")}
-        attr_id = self.get_value(obs, self.observation_attribute_path)
+        attr_id = uuid_str_or_none(self.get_value(obs, self.observation_attribute_path))
         size_raw = self.get_value(obs, self.observation_size_path)
 
         if size_raw is None:
@@ -128,7 +129,7 @@ class InvertSizeValidator(BaseValidator):
                         comparison_size = invert_size_bin.min_val
                     break
 
-        max_length = max_length_lookup.get(str(attr_id)) if attr_id else None
+        max_length = max_length_lookup.get(attr_id)
         if max_length is not None and comparison_size > max_length * 1.5:
             return WARN, self.SIZE_EXCEEDS_MAXIMUM, {**context, "max_length": max_length}
 
@@ -136,9 +137,10 @@ class InvertSizeValidator(BaseValidator):
 
     def __call__(self, collect_record, **kwargs):
         observations = self.get_value(collect_record, self.observations_path) or []
-        attr_ids = list(
-            {self.get_value(obs, self.observation_attribute_path) for obs in observations}
-        )
+        attr_ids = {
+            uuid_str_or_none(self.get_value(obs, self.observation_attribute_path))
+            for obs in observations
+        } - {None}
 
         attr_instances = InvertAttribute.objects.select_related(
             "invertspecies",
@@ -146,7 +148,7 @@ class InvertSizeValidator(BaseValidator):
             "invertfamily",
             "invertorder",
             "invertclass",
-        ).filter(pk__in=[a for a in attr_ids if a])
+        ).filter(pk__in=attr_ids)
 
         max_length_lookup = {}
         for attr in attr_instances:
@@ -166,8 +168,8 @@ class InvertSizeValidator(BaseValidator):
 
         invert_size_bins = None
         if self.beltinvert_transect_path:
-            size_bin_id = self.get_value(
-                collect_record, f"{self.beltinvert_transect_path}.size_bin"
+            size_bin_id = to_uuid(
+                self.get_value(collect_record, f"{self.beltinvert_transect_path}.size_bin")
             )
             if size_bin_id:
                 invert_size_bins = list(InvertSize.objects.filter(invert_bin_size_id=size_bin_id))
