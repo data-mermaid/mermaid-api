@@ -193,20 +193,15 @@ class DifferentTransectWidthValidator(SampleEventConsistencyValidator):
         for fb_su in self._get_sibling_sample_units(
             collect_record, sample_event, FishBeltTransect, "sample_event"
         ):
-            other_width_id = fb_su.width_id
-            if other_width_id:
-                other_width_id = str(other_width_id)
-                width_id = str(width_id)
-
-                if other_width_id != width_id:
-                    return (
-                        WARN,
-                        self.DIFFERENT_TRANSECT_WIDTH,
-                        {
-                            "width": width_id,
-                            "other_width": other_width_id,
-                        },
-                    )
+            if fb_su.width_id and fb_su.width_id != width_id:
+                return (
+                    WARN,
+                    self.DIFFERENT_TRANSECT_WIDTH,
+                    {
+                        "width": str(width_id),
+                        "other_width": str(fb_su.width_id),
+                    },
+                )
 
         return OK
 
@@ -230,21 +225,18 @@ class DifferentInvertTransectWidthValidator(SampleEventConsistencyValidator):
         if not sample_event or not width_id:
             return OK
 
-        width_id = str(width_id)
         for su in self._get_sibling_sample_units(
             collect_record, sample_event, InvertBeltTransect, "sample_event"
         ):
-            other_width_id = su.width_id
-            if other_width_id:
-                if str(other_width_id) != width_id:
-                    return (
-                        WARN,
-                        self.DIFFERENT_TRANSECT_WIDTH,
-                        {
-                            "width": width_id,
-                            "other_width": str(other_width_id),
-                        },
-                    )
+            if su.width_id and su.width_id != width_id:
+                return (
+                    WARN,
+                    self.DIFFERENT_TRANSECT_WIDTH,
+                    {
+                        "width": str(width_id),
+                        "other_width": str(su.width_id),
+                    },
+                )
 
         return OK
 

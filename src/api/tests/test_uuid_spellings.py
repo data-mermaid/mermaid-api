@@ -13,6 +13,7 @@ from api.submission.validations import ERROR, OK, WARN
 from api.submission.validations.validators import (
     AllEqualValidator,
     BiomassValidator,
+    DifferentInvertTransectWidthValidator,
     DuplicateValidator,
     FishFamilySubsetValidator,
     FishSizeValidator,
@@ -283,3 +284,31 @@ def test_copy_demo_project_id(db_setup, api_client1, project1, project_profile1,
             format="json",
         )
     assert response.status_code == 200, response.content
+
+
+@pytest.mark.parametrize("spell", SPELLINGS)
+def test_invert_transect_width(
+    valid_collect_record,
+    invert_belt_transect1,
+    invert_belt_transect_width_1m,
+    invert_belt_transect_width_2m,
+    sample_date1,
+    spell,
+):
+    validator = DifferentInvertTransectWidthValidator(
+        site_path="data.sample_event.site",
+        management_path="data.sample_event.management",
+        sample_date_path="data.sample_event.sample_date",
+        width_path="data.beltinvert_transect.width",
+    )
+    width_1m, width_2m = invert_belt_transect_width_1m, invert_belt_transect_width_2m
+    record = CollectRecordSerializer(instance=valid_collect_record).data
+    record["data"]["sample_event"]["sample_date"] = f"{sample_date1:%Y-%m-%d}"
+
+    record["data"]["beltinvert_transect"] = {"width": spell(width_1m.pk)}
+    assert validator(record).status == OK
+
+    record["data"]["beltinvert_transect"] = {"width": spell(width_2m.pk)}
+    result = validator(record)
+    assert result.status == WARN
+    assert result.context == {"width": str(width_2m.pk), "other_width": str(width_1m.pk)}
