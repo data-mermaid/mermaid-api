@@ -42,6 +42,7 @@ from ..utils import (
     get_extent,
     get_subclasses,
     normalize_email,
+    to_uuid,
     truthy,
 )
 from ..utils.notification import suppress_all_notifications
@@ -567,7 +568,8 @@ class ProjectViewSet(BaseApiViewSet):
             if original_project_id and str(original_project_id).strip() != "":
                 check_uuid(original_project_id)
 
-            if str(original_project_id) == str(settings.DEMO_PROJECT_ID):
+            requested_id = to_uuid(original_project_id)
+            if requested_id is not None and requested_id == to_uuid(settings.DEMO_PROJECT_ID):
                 original_project = Project.objects.get(id=settings.DEMO_PROJECT_ID)
             else:
                 original_project = ProjectProfile.objects.get(
