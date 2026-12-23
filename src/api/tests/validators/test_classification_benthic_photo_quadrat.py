@@ -3,14 +3,17 @@ import pytest
 from api.models import (
     BENTHICPQT_PROTOCOL,
     Annotation,
+    BenthicAttribute,
     Classifier,
     CollectRecord,
     Image,
     Point,
+    Region,
 )
 from api.resources.collect_record import CollectRecordSerializer
 from api.submission.validations import OK, WARN
 from api.submission.validations.validators import (
+    AnnotationRegionValidator,
     ImageCountValidator,
     ListAnnotationConfirmedValidator,
     ListAnnotationUnclassifiedValidator,
@@ -169,3 +172,25 @@ def test_get_rows_not_cached_across_validation_runs(image_collect_record, annota
 
     assert refreshed_rows is not rows
     assert refreshed_rows == rows
+
+
+def test_annotation_region_validator(image_collect_record, annotations, site1, region1):
+    distant_region = Region.objects.create(
+        name="Distant region", geom="MULTIPOLYGON(((50 50,50 60,60 60,60 50,50 50)))"
+    )
+    image_collect_record.data["sample_event"] = {"site": str(site1.pk)}
+    image_collect_record.save()
+    record = CollectRecordSerializer(instance=image_collect_record).data
+    validator = AnnotationRegionValidator(
+        attribute_model_class=BenthicAttribute, site_path="data.sample_event.site"
+    )
+    attributes = BenthicAttribute.objects.filter(annotation__isnull=False).distinct()
+
+    for attribute in attributes:
+        attribute.regions.set([region1])
+    assert {r.status for r in validator(record)} == {OK}
+
+    for attribute in attributes:
+        attribute.regions.set([distant_region])
+    results = validator(record)
+    assert AnnotationRegionValidator.NO_REGION_MATCH in {r.code for r in results}

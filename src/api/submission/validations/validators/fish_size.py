@@ -1,4 +1,5 @@
 from ....models import FishAttribute, FishSize
+from ....utils import to_uuid
 from .base import ERROR, OK, WARN, BaseValidator, validator_result
 
 
@@ -26,7 +27,7 @@ class FishSizeValidator(BaseValidator):
         code = None
         context = {"observation_id": obs.get("id")}
         try:
-            fish_attribute_id = self.get_value(obs, self.observation_fish_attribute_path)
+            fish_attribute_id = to_uuid(self.get_value(obs, self.observation_fish_attribute_path))
             fish_size = float(self.get_value(obs, self.observation_size_path))
 
             if fish_size <= 0:
@@ -61,20 +62,22 @@ class FishSizeValidator(BaseValidator):
 
     def __call__(self, collect_record, **kwargs):
         observations = self.get_value(collect_record, self.observations_path) or []
-        fish_attribute_ids = list(
-            {o.get(self.observation_fish_attribute_path) for o in observations}
-        )
+        fish_attribute_ids = {
+            to_uuid(o.get(self.observation_fish_attribute_path)) for o in observations
+        } - {None}
         max_fish_length_lookup = {
-            str(fa.pk): fa.get_max_length()
-            for fa in FishAttribute.objects.filter(
-                id__in=[fai for fai in fish_attribute_ids if fai]
-            ).select_related("fishgrouping", "fishfamily", "fishgenus", "fishspecies")
+            fa.pk: fa.get_max_length()
+            for fa in FishAttribute.objects.filter(id__in=fish_attribute_ids).select_related(
+                "fishgrouping", "fishfamily", "fishgenus", "fishspecies"
+            )
         }
 
         # Pre-fetch FishSize records for the size bin if available
         fish_size_bins = None
         if self.fishbelt_transect_path:
-            size_bin_id = self.get_value(collect_record, f"{self.fishbelt_transect_path}.size_bin")
+            size_bin_id = to_uuid(
+                self.get_value(collect_record, f"{self.fishbelt_transect_path}.size_bin")
+            )
             if size_bin_id:
                 fish_size_bins = list(FishSize.objects.filter(fish_bin_size_id=size_bin_id))
 

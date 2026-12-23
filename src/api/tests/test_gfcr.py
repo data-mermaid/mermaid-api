@@ -1,3 +1,4 @@
+import json
 import shutil
 from datetime import date
 
@@ -7,6 +8,7 @@ from django.urls import reverse
 from api.models import (
     GFCRFinanceSolution,
     GFCRIndicatorSet,
+    GFCRInvestmentSource,
     GFCRRevenue,
     ProjectProfile,
     RestrictedProjectSummarySampleEvent,
@@ -926,3 +928,70 @@ def test_report_new_columns_and_sheet_name(db_setup, project1, gfcr_report):
     # type is at index 4, geographical_coverage at index 7
     assert row[4] == "Conservation trust fund (CTF)", f"Expected CTF display, got: {row}"
     assert row[7] == "National", f"Expected 'National', got: {row}"
+
+
+@pytest.fixture
+def nested_gfcr_records(project1, finance_solution, revenue):
+    project1.includes_gfcr = True
+    project1.save()
+    investment_source = GFCRInvestmentSource.objects.create(
+        finance_solution=finance_solution,
+        investment_source="public",
+        investment_type="concessional_loan",
+    )
+    return finance_solution, revenue, investment_source
+
+
+def _indicator_set_url(project, indicator_set):
+    return reverse("indicatorset-detail", kwargs={"project_pk": project.pk, "pk": indicator_set.id})
+
+
+@pytest.mark.parametrize(
+    "spell", [str, lambda pk: str(pk).upper(), lambda pk: str(pk).replace("-", "")]
+)
+def test_update_keeps_nested_records_whatever_the_id_spelling(
+    db_setup, api_client1, project1, indicator_set, nested_gfcr_records, spell
+):
+    url = _indicator_set_url(project1, indicator_set)
+    payload = json.loads(json.dumps(api_client1.get(url).json()))
+    (fs_data,) = payload["finance_solutions"]
+    for record in (fs_data, *fs_data["revenues"], *fs_data["investment_sources"]):
+        record["id"] = spell(record["id"])
+
+    response = api_client1.put(url, data=payload, format="json")
+    assert response.status_code == 200, response.content
+
+    # A row that was deleted and recreated would have the same id but a new created_on.
+    for obj in nested_gfcr_records:
+        assert type(obj).objects.get().created_on == obj.created_on
+
+
+def test_update_deletes_omitted_nested_records(
+    db_setup, api_client1, project1, indicator_set, nested_gfcr_records
+):
+    finance_solution, _, _ = nested_gfcr_records
+    url = _indicator_set_url(project1, indicator_set)
+    payload = json.loads(json.dumps(api_client1.get(url).json()))
+    payload["finance_solutions"][0]["revenues"] = []
+
+    assert api_client1.put(url, data=payload, format="json").status_code == 200
+    assert not GFCRRevenue.objects.exists()
+    assert GFCRInvestmentSource.objects.filter(finance_solution=finance_solution).count() == 1
+
+
+@pytest.mark.parametrize("nested", ["finance_solutions", "revenues", "investment_sources"])
+@pytest.mark.parametrize("malformed", ["", "nope", {"a": 1}, [1]])
+def test_update_malformed_nested_id_is_rejected_and_deletes_nothing(
+    db_setup, api_client1, project1, indicator_set, nested_gfcr_records, nested, malformed
+):
+    url = _indicator_set_url(project1, indicator_set)
+    payload = json.loads(json.dumps(api_client1.get(url).json()))
+    fs_data = payload["finance_solutions"][0]
+    record = fs_data if nested == "finance_solutions" else fs_data[nested][0]
+    record["id"] = malformed
+
+    response = api_client1.put(url, data=payload, format="json")
+    assert response.status_code == 400
+    assert "id" in response.json()
+    for obj in nested_gfcr_records:
+        assert type(obj).objects.get().created_on == obj.created_on

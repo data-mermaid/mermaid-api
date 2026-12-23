@@ -2,6 +2,7 @@ from rest_framework.exceptions import ParseError
 
 from ....exceptions import check_uuid
 from ....models import FishAttributeView, Project
+from ....utils import to_uuid
 from .base import OK, WARN, BaseValidator, validator_result
 
 
@@ -15,7 +16,7 @@ class FishFamilySubsetValidator(BaseValidator):
 
     @validator_result
     def check_fish_family_subset(self, observation, fish_family_subset, fish_family_lookup):
-        fish_attribute_id = fish_family_lookup.get(observation.get("fish_attribute"))
+        fish_attribute_id = fish_family_lookup.get(to_uuid(observation.get("fish_attribute")))
         status = OK
         code = None
         context = {"observation_id": observation.get("id")}
@@ -47,11 +48,10 @@ class FishFamilySubsetValidator(BaseValidator):
         if isinstance(fish_family_subset, list) is False or len(fish_family_subset) == 0:
             return self._get_ok(observations)
 
-        fish_attribute_ids = {
-            ob.get("fish_attribute") for ob in observations if ob.get("fish_attribute")
-        }
+        fish_family_subset = {to_uuid(f) for f in fish_family_subset} - {None}
+        fish_attribute_ids = {to_uuid(ob.get("fish_attribute")) for ob in observations} - {None}
         fish_family_lookup = {
-            str(fa.id): str(fa.id_family)
+            fa.id: fa.id_family
             for fa in FishAttributeView.objects.filter(id__in=fish_attribute_ids)
         }
 
