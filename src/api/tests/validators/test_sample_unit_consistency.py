@@ -178,6 +178,23 @@ def test_different_transect_width_same_value(
     assert result.status == OK
 
 
+def test_different_transect_width_same_value_uppercase(
+    fishbelt_transect1,
+    valid_collect_record,
+    belt_transect_width_5m,
+    sample_date1,
+):
+    valid_collect_record.data["fishbelt_transect"]["width"] = str(belt_transect_width_5m.pk).upper()
+    valid_collect_record.data["sample_event"]["sample_date"] = f"{sample_date1:%Y-%m-%d}"
+    valid_collect_record.save()
+
+    validator = _get_transect_width_validator()
+    record = CollectRecordSerializer(instance=valid_collect_record).data
+
+    result = validator(record)
+    assert result.status == OK
+
+
 def test_different_transect_width_different_value(
     fishbelt_transect1,
     valid_collect_record,

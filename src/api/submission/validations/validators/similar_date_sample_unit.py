@@ -1,9 +1,8 @@
 from django.utils.dateparse import parse_date
-from rest_framework.exceptions import ParseError
 
-from ....exceptions import check_uuid
+from ....utils import to_uuid
 from ..statuses import ERROR, OK, WARN
-from ..utils import PROTOCOL_MODEL_MAP, PROTOCOL_SAMPLE_EVENT_PATH, valid_id
+from ..utils import PROTOCOL_MODEL_MAP, PROTOCOL_SAMPLE_EVENT_PATH
 from .base import BaseValidator, validator_result
 
 
@@ -30,8 +29,8 @@ class SimilarDateSampleUnitsValidator(BaseValidator):
     @validator_result
     def __call__(self, collect_record, **kwargs):
         protocol = self.get_value(collect_record, self.protocol_path)
-        site_id = valid_id(self.get_value(collect_record, self.site_path))
-        management_id = valid_id(self.get_value(collect_record, self.management_path))
+        site_id = to_uuid(self.get_value(collect_record, self.site_path))
+        management_id = to_uuid(self.get_value(collect_record, self.management_path))
         sample_date_str = self.get_value(collect_record, self.sample_date_path)
 
         # Skip validation if required values are missing
@@ -39,12 +38,10 @@ class SimilarDateSampleUnitsValidator(BaseValidator):
             return OK
 
         try:
-            check_uuid(site_id)
-            check_uuid(management_id)
             sample_date = parse_date(sample_date_str)
             if sample_date is None:
                 return OK  # Let other validators handle invalid dates
-        except (ValueError, TypeError, ParseError):
+        except (ValueError, TypeError):
             return OK  # Let other validators handle invalid data
 
         model = PROTOCOL_MODEL_MAP.get(protocol)

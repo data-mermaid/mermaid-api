@@ -6,8 +6,8 @@ from django.utils.dateparse import parse_datetime
 from timezonefinder import timezone_at
 
 from ....models import Site
+from ....utils import to_uuid
 from ..statuses import ERROR, OK
-from ..utils import valid_id
 from .base import BaseValidator, validator_result
 
 
@@ -62,7 +62,7 @@ class SampleDateValidator(BaseValidator):
     def __call__(self, collect_record, **kwargs):
         sample_date_str = self.get_value(collect_record, self.sample_date_path) or ""
         sample_time_str = self.get_value(collect_record, self.sample_time_path) or ""
-        site_id = valid_id(self.get_value(collect_record, self.site_path))
+        site_id = to_uuid(self.get_value(collect_record, self.site_path))
 
         if sample_date_str.strip() == "":
             sample_date_str = None
