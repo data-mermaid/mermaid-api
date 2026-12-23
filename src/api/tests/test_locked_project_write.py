@@ -1,8 +1,13 @@
 import uuid
+from unittest.mock import patch
 
+import pytest
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from api.models import Project, ProjectProfile, Site
+from api.permissions import ProjectNotLockedWritePermission
 
 
 def _url(project):
@@ -389,3 +394,104 @@ def test_unauthenticated_write_does_not_reveal_project_existence(
     )
     assert existing.status_code == missing.status_code
     assert existing.status_code != 404
+
+
+def test_patch_response_keeps_queryset_annotations(
+    db_setup, api_client1, project1, project_profile1, belt_fish1, belt_fish_project
+):
+    before = api_client1.get(_url(project1)).json()
+    assert before["num_sample_units"] > 0
+    assert before["bbox"] is not None
+
+    response = api_client1.patch(_url(project1), {"name": "renamed-open"}, format="json")
+    assert response.status_code == 200
+    after = response.json()
+    assert after["name"] == "renamed-open"
+    assert after["num_sample_units"] == before["num_sample_units"]
+    assert after["bbox"] == before["bbox"]
+
+
+@pytest.mark.parametrize("method, action", [("delete", "detail"), ("put", "edit")])
+def test_sample_unit_write_rechecks_lock_after_permission(
+    db_setup, api_client1, project1, project_profile1, belt_fish1, belt_fish_project, method, action
+):
+    # The project is locked after the permission check passed.
+    _lock(project1)
+    url = reverse(
+        f"beltfishtransectmethod-{action}",
+        kwargs={"project_pk": str(project1.pk), "pk": str(belt_fish1.pk)},
+    )
+    with patch.object(ProjectNotLockedWritePermission, "has_permission", return_value=True):
+        response = getattr(api_client1, method)(url, {}, format="json")
+    assert response.status_code == 403
+    assert type(belt_fish1).objects.filter(pk=belt_fish1.pk).exists()
+
+
+def test_member_swap_rechecks_lock_on_stale_project(
+    db_setup, api_client1, project1, project_profile1, profile2, profile3
+):
+    from rest_framework.exceptions import PermissionDenied
+
+    from api.resources.project_profile import ProjectProfileSerializer
+
+    pp = ProjectProfile.objects.create(
+        project=project1, profile=profile2, role=ProjectProfile.COLLECTOR
+    )
+    assert pp.project.is_open  # cached before the lock commits
+    Project.objects.filter(pk=project1.pk).update(status=Project.LOCKED)
+
+    with pytest.raises(PermissionDenied):
+        ProjectProfileSerializer().update(pp, {"profile": profile3})
+    pp.refresh_from_db()
+    assert pp.profile_id == profile2.pk
+
+
+def test_related_save_does_not_reopen_project(db_setup, project1, project_profile1):
+    # Saving a related record bumps project.updated_on, here through a stale open project.
+    assert project_profile1.project.is_open
+    Project.objects.filter(pk=project1.pk).update(status=Project.LOCKED)
+    old_updated_on = Project.objects.get(pk=project1.pk).updated_on
+
+    project_profile1.save()
+
+    project1.refresh_from_db()
+    assert project1.status == Project.LOCKED
+    assert project1.updated_on > old_updated_on
+
+
+@pytest.mark.parametrize(
+    "method, action",
+    [
+        ("put", "find-and-replace-sites"),
+        ("put", "transfer-sample-units"),
+        ("post", "add-profile"),
+    ],
+)
+def test_custom_actions_lock_project_row(
+    db_setup, api_client1, project1, project_profile1, method, action
+):
+    url = reverse(f"project-{action}", args=[str(project1.pk)])
+    data = {"find": [], "replace": str(uuid.uuid4()), "email": "new@example.invalid"}
+    with CaptureQueriesContext(connection) as queries:
+        getattr(api_client1, method)(url, data, format="json")
+    assert any('FROM "project"' in q["sql"] and "FOR NO KEY UPDATE" in q["sql"] for q in queries)
+
+
+@pytest.mark.parametrize("valid_site", [True, False])
+def test_create_project_sends_member_emails_only_on_commit(
+    db_setup, api_client1, profile2, django_capture_on_commit_callbacks, valid_site
+):
+    payload = {
+        "project": {"name": "email-on-commit"},
+        "profiles": [{"profile": str(profile2.pk), "role": ProjectProfile.COLLECTOR}],
+        "sites": [] if valid_site else [{"id": str(uuid.uuid4())}],
+    }
+    with (
+        patch("api.utils.email._to_in_dev_emails", side_effect=lambda to: to),
+        patch("api.utils.email.submit_job") as submit_job,
+    ):
+        with django_capture_on_commit_callbacks(execute=True):
+            response = api_client1.post(reverse("project-create-project"), payload, format="json")
+            submit_job.assert_not_called()
+    assert response.status_code == (200 if valid_site else 400)
+    assert submit_job.called is valid_site

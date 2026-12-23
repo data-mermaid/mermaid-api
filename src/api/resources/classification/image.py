@@ -194,7 +194,7 @@ class ImageViewSet(BaseProjectApiViewSet):
     # Lock guard ANDed outside the OR: without it, ImagePermission's True would let a
     # member write their own collect-record images on a locked project (safe methods pass).
     permission_classes = [
-        ProjectNotLockedWritePermission & (PROJECT_DATA_PERMISSION | ImagePermission)
+        (PROJECT_DATA_PERMISSION | ImagePermission) & ProjectNotLockedWritePermission
     ]
     filterset_class = ImageFilterSet
 

@@ -4,7 +4,7 @@ from django.db.models.functions import Coalesce
 from rest_framework import permissions, serializers
 from rest_framework.exceptions import PermissionDenied, ValidationError
 
-from ..models import CollectRecord, ProjectProfile
+from ..models import CollectRecord, Project, ProjectProfile
 from ..permissions import (
     ProjectDataAdminPermission,
     ProjectDataReadOnlyPermission,
@@ -28,6 +28,16 @@ def can_remove_member(instance, user_profile, request):
     return is_admin or instance.profile_id == user_profile.pk
 
 
+def _assert_open_for_new_member(project_id):
+    """Refuse a new member on a locked project. Call inside transaction.atomic: the row
+    lock keeps the project open until the membership commits."""
+    project = Project.objects.select_for_update(no_key=True).get(pk=project_id)
+    if not project.is_open:
+        from .project import LOCKED_PROJECT_WRITE_MSG
+
+        raise PermissionDenied(LOCKED_PROJECT_WRITE_MSG)
+
+
 class ProjectProfileSerializer(BaseAPISerializer):
     profile_name = serializers.ReadOnlyField()
     is_collector = serializers.ReadOnlyField()
@@ -41,30 +51,24 @@ class ProjectProfileSerializer(BaseAPISerializer):
         model = ProjectProfile
         exclude = []
 
+    @transaction.atomic
     def create(self, validated_data):
         # Adding a member grants read access to private data, so block it on a locked
         # project; removal/role changes stay allowed.
         project = validated_data.get("project")
-        if project is not None and not project.is_open:
-            from .project import LOCKED_PROJECT_WRITE_MSG
-
-            raise PermissionDenied(LOCKED_PROJECT_WRITE_MSG)
+        if project is not None:
+            _assert_open_for_new_member(project.pk)
         return super().create(validated_data)
 
+    @transaction.atomic
     def update(self, instance, validated_data):
         # Swapping `profile` on an existing membership adds a different person (same read
         # access as a create), so block that when the membership's project is locked;
-        # role changes stay. Key off instance.project (reassignment is rejected below),
+        # role changes stay. Key off instance.project_id (reassignment is rejected below),
         # not the incoming project, so swapping to a different open project can't dodge it.
         new_profile = validated_data.get("profile")
-        if (
-            new_profile is not None
-            and new_profile.pk != instance.profile_id
-            and not instance.project.is_open
-        ):
-            from .project import LOCKED_PROJECT_WRITE_MSG
-
-            raise PermissionDenied(LOCKED_PROJECT_WRITE_MSG)
+        if new_profile is not None and new_profile.pk != instance.profile_id:
+            _assert_open_for_new_member(instance.project_id)
         return super().update(instance, validated_data)
 
     def get_num_active_sample_units(self, obj):

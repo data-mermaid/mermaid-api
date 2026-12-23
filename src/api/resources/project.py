@@ -173,9 +173,13 @@ class ProjectSerializer(BaseProjectSerializer):
         # In the serializer so it covers REST and sync push. Re-read under a row lock so a
         # concurrent lock (OPEN -> LOCKED) committed after get_object() is still seen here.
         # Locking still works: the row is open while being locked; unlocking is a staff action.
-        instance = Project.objects.select_for_update().get(pk=instance.pk)
+        loaded = instance
+        instance = Project.objects.select_for_update().get(pk=loaded.pk)
         if not instance.is_open:
             raise exceptions.PermissionDenied(LOCKED_PROJECT_WRITE_MSG)
+        # Keep the view queryset's annotations (num_sample_units, extent...) for the response.
+        for name, value in vars(loaded).items():
+            instance.__dict__.setdefault(name, value)
 
         request = self.context.get("request")
         profile = request.user.profile
@@ -336,11 +340,12 @@ class ProjectViewSet(BaseApiViewSet):
     search_fields = ["$name", "$sites__country__name"]
 
     def _assert_project_not_locked(self, project_pk):
-        # For custom write actions that bypass ProjectSerializer.update. Skip a malformed
-        # pk (not a locked project; rejected downstream) so the lookup can't 500.
+        # For custom write actions that bypass ProjectSerializer.update. Call inside
+        # transaction.atomic: the row lock keeps the project open until the write commits.
+        # Skip a malformed pk (rejected downstream) so the lookup can't 500.
         if to_uuid(project_pk) is None:
             return
-        project = Project.objects.filter(pk=project_pk).first()
+        project = Project.objects.select_for_update(no_key=True).filter(pk=project_pk).first()
         if project is not None and not project.is_open:
             raise exceptions.PermissionDenied(LOCKED_PROJECT_WRITE_MSG)
 
@@ -630,6 +635,7 @@ class ProjectViewSet(BaseApiViewSet):
             print(err)
             raise exceptions.APIException(detail=f"[{type(err).__name__}] Copying project") from err
 
+    @transaction.atomic
     def _find_and_replace_objs(self, request, pk, obj_cls, field, *args, **kwargs):
         project_id = pk
         qp_find_obj_ids = request.data.get("find")
@@ -691,11 +697,13 @@ class ProjectViewSet(BaseApiViewSet):
             logger.error(f"Profile {profile_id} does not exist in project {project_id}")
             raise exceptions.ValidationError(msg, code=400)
 
+    @transaction.atomic
     @action(detail=True, methods=["put"])
     def transfer_sample_units(self, request, pk, *args, **kwargs):
         try:
             project_id = check_uuid(pk)
-            project = Project.objects.get(pk=project_id)
+            # Row lock: keeps the project open until the transfer commits.
+            project = Project.objects.select_for_update(no_key=True).get(pk=project_id)
         except (exceptions.ParseError, Project.DoesNotExist):
             raise exceptions.ValidationError("Invalid or nonexistent project", code=400)
 
@@ -739,6 +747,7 @@ class ProjectViewSet(BaseApiViewSet):
             status=status.HTTP_202_ACCEPTED,
         )
 
+    @transaction.atomic
     @action(
         detail=True,
         methods=["post"],

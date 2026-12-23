@@ -19,12 +19,10 @@ def get_project(obj, keys):
 def lock_project(instance):
     """
     Lock and return the project of `instance` (call inside transaction.atomic).
+    Refuses a locked project: the permission check ran before this row lock, so
+    a concurrent OPEN -> LOCKED could have committed in between.
 
-    Queue this instance with defer_project_save: the deferred save writes the
-    whole row, so it must hold the row lock from read to save, or it could
-    revert a project update that commits in between.
-
-    FOR NO KEY UPDATE still serializes full-row project saves, but unlike
+    FOR NO KEY UPDATE still serializes project saves, but unlike
     FOR UPDATE it doesn't block inserts/updates of rows with an FK to project
     (collect records, sites, project profiles...) while it is held.
 
@@ -34,7 +32,12 @@ def lock_project(instance):
     """
     keys = instance.project_lookup.split("__")
     project_id = getattr(get_project(instance, keys[:-1]), f"{keys[-1]}_id")
-    return Project.objects.select_for_update(no_key=True).get(pk=project_id)
+    project = Project.objects.select_for_update(no_key=True).get(pk=project_id)
+    if not project.is_open:
+        from ..resources.project import LOCKED_PROJECT_WRITE_MSG
+
+        raise PermissionDenied(LOCKED_PROJECT_WRITE_MSG)
+    return project
 
 
 def add_protected_data(instance, k, v):
@@ -104,14 +107,7 @@ def edit_transect_method(serializer_class, collect_record_owner, request, instan
         raise NotFound()
     # Save the project once, not once per cascaded observation/observer row.
     with defer_project_updated_on():
-        # Re-check the lock on the row we just locked: the permission ran before this
-        # select_for_update, so a concurrent OPEN -> LOCKED could have committed in between.
-        project = lock_project(instance)
-        if not project.is_open:
-            from ..resources.project import LOCKED_PROJECT_WRITE_MSG
-
-            raise PermissionDenied(LOCKED_PROJECT_WRITE_MSG)
-        defer_project_save(project)
+        defer_project_save(lock_project(instance))
         collect_record = transect_method_to_collect_record(
             serializer_class, instance, collect_record_owner, protocol
         )
