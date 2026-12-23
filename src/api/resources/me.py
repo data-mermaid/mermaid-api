@@ -2,7 +2,7 @@ from django.contrib.gis.db.models import Extent
 from django.db.models import Count, Q
 from rest_framework import permissions, serializers, viewsets
 from rest_framework.decorators import action
-from rest_framework.exceptions import NotFound, ValidationError
+from rest_framework.exceptions import MethodNotAllowed, NotFound, ValidationError
 from rest_framework.response import Response
 
 from api.auth0_management import Auth0DatabaseAuthenticationAPI, Auth0Users
@@ -131,6 +131,9 @@ class MeViewSet(viewsets.ModelViewSet):
 
         return Response(self.serializer_class(profile).data)
 
+    def create(self, request, *args, **kwargs):
+        raise MethodNotAllowed("POST")
+
     def _get_profile(self, request):
         user = request.user
         profile = user.profile
@@ -164,14 +167,13 @@ class MeViewSet(viewsets.ModelViewSet):
         if not me_serializer.is_valid():
             raise ValidationError(me_serializer.errors)
 
-        if any(k in request.data for k in ["email", "first_name", "last_name"]):
+        if any(k in request.data for k in ["first_name", "last_name"]):
             validated = me_serializer.validated_data
-            email = validated["email"] if "email" in validated else profile.email
             first_name = (
                 validated["first_name"] if "first_name" in validated else profile.first_name
             )
             last_name = validated["last_name"] if "last_name" in validated else profile.last_name
-            self._sync_auth0_metadata(profile, email, first_name, last_name)
+            self._sync_auth0_metadata(profile, profile.email, first_name, last_name)
 
         me_serializer.save()
         return Response(me_serializer.data)
