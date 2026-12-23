@@ -2,7 +2,7 @@ from rest_framework.exceptions import ParseError
 
 from ....exceptions import check_uuid
 from ....models import FishAttribute, Region, Site
-from ..utils import valid_id
+from ....utils import to_uuid
 from .base import OK, WARN, BaseValidator, validator_result
 
 
@@ -51,11 +51,11 @@ class BaseRegionValidator(BaseValidator):
         for attr in qs:
             regions = attr.regions
             if isinstance(regions, list):
-                result[str(attr.pk)] = [str(r) for r in regions]
+                result[attr.pk] = regions
             elif regions is not None:
-                result[str(attr.pk)] = [str(r.id) for r in regions.all()]
+                result[attr.pk] = [r.id for r in regions.all()]
             else:
-                result[str(attr.pk)] = []
+                result[attr.pk] = []
         return result
 
     @validator_result
@@ -93,7 +93,7 @@ class BaseRegionValidator(BaseValidator):
         if regions.count() == 0:
             return self._get_ok(records)
 
-        site_region_id = str(regions[0].pk)
+        site_region_id = regions[0].pk
 
         observation_ids, attribute_ids = self.get_observation_ids_and_attribute_ids(records)
         attr_lookup = self._get_attribute_region_lookup(set(attribute_ids))
@@ -121,7 +121,7 @@ class RegionValidator(BaseRegionValidator):
         observation_ids = []
         attribute_ids = []
         for ob in observations:
-            attr_id = valid_id(self.get_value(ob, self.observation_attribute_path))
+            attr_id = to_uuid(self.get_value(ob, self.observation_attribute_path))
             _id = ob.get("id")
             if attr_id is not None:
                 attribute_ids.append(attr_id)
