@@ -10,8 +10,10 @@ from ...exceptions import check_uuid
 from ...models import (
     BENTHICPQT_PROTOCOL,
     Annotation,
+    BenthicAttribute,
     ClassificationStatus,
     CollectRecord,
+    GrowthForm,
     Image,
     ObsBenthicPhotoQuadrat,
     Point,
@@ -19,7 +21,7 @@ from ...models import (
 )
 from ...models.classification import get_image_bucket
 from ...permissions import cached_lookup
-from ...utils import truthy
+from ...utils import to_uuid, truthy
 from ...utils.classification import classify_image_job, create_classification_status
 from ..base import (
     PROJECT_DATA_PERMISSION,
@@ -28,7 +30,6 @@ from ..base import (
     BaseProjectApiViewSet,
 )
 from ..mixins import DynamicFieldsMixin
-from .annotation import SaveAnnotationSerializer
 from .classification_status import ClassificationStatusSerializer
 from .point import PointSerializer
 
@@ -299,7 +300,7 @@ class ImageViewSet(BaseProjectApiViewSet):
             raise ValidationError("'annotations' is required.")
 
         point_id = point_data.get("id")
-        point = points_by_id.get(str(point_id))
+        point = points_by_id.get(to_uuid(point_id))
         if point is None:
             raise ValidationError(f"Point ({point_id}) is missing")
 
@@ -313,13 +314,14 @@ class ImageViewSet(BaseProjectApiViewSet):
     def _delete_stale_user_annotations(self, points, point_ids, annotations_by_id):
         # Keep a submitted user annotation only if it belongs to the point it was
         # submitted under; other user annotations on the submitted points are deleted.
+        # The keep decision uses the stored row, not the submitted is_machine_created
+        # flag, so a user annotation sent with a wrong flag is not deleted. Machine
+        # rows are never deleted here because the query filters them out.
         keep_ids = []
         for point_data in points:
             for anno in point_data.get("annotations") or []:
-                if anno.get("is_machine_created"):
-                    continue
-                instance = annotations_by_id.get(str(anno.get("id")))
-                if instance is not None and str(instance.point_id) == str(point_data.get("id")):
+                instance = annotations_by_id.get(to_uuid(anno.get("id")))
+                if instance is not None and instance.point_id == to_uuid(point_data.get("id")):
                     keep_ids.append(instance.id)
 
         Annotation.objects.filter(point_id__in=point_ids, is_machine_created=False).exclude(
@@ -327,9 +329,7 @@ class ImageViewSet(BaseProjectApiViewSet):
         ).delete()
 
     def _machine_annotation_confirmed_change(self, instance, annotation_data):
-        is_confirmed = serializers.BooleanField().run_validation(
-            annotation_data.get("is_confirmed") or False
-        )
+        is_confirmed = self._validate_boolean("is_confirmed", annotation_data.get("is_confirmed"))
         return is_confirmed if instance.is_confirmed != is_confirmed else None
 
     def _save_machine_annotation_confirmations(self, to_confirm_ids, to_unconfirm_ids):
@@ -344,16 +344,121 @@ class ImageViewSet(BaseProjectApiViewSet):
             )
 
     def _is_user_annotation_unchanged(self, instance, annotation_data):
-        is_confirmed = serializers.BooleanField().run_validation(
-            annotation_data.get("is_confirmed") or False
-        )
-        growth_form = annotation_data.get("growth_form")
+        is_confirmed = self._validate_boolean("is_confirmed", annotation_data.get("is_confirmed"))
+        growth_form_id = self._validate_growth_form_id(annotation_data)
         return (
-            str(instance.benthic_attribute_id) == str(annotation_data.get("benthic_attribute"))
-            and (str(growth_form) if growth_form else None)
-            == (str(instance.growth_form_id) if instance.growth_form_id else None)
+            instance.benthic_attribute_id == to_uuid(annotation_data.get("benthic_attribute"))
+            and instance.growth_form_id == growth_form_id
             and instance.is_confirmed == is_confirmed
         )
+
+    def _run_field(self, field, field_name, value):
+        try:
+            return field.run_validation(value)
+        except ValidationError as err:
+            raise ValidationError({field_name: err.detail})
+
+    def _validate_boolean(self, field_name, value):
+        return self._run_field(serializers.BooleanField(), field_name, value or False)
+
+    def _validate_growth_form_id(self, annotation_data):
+        growth_form = annotation_data.get("growth_form")
+        if growth_form in (None, ""):
+            return None
+        return self._run_field(serializers.UUIDField(), "growth_form", growth_form)
+
+    def _load_by_ids(self, model, field_name, ids):
+        if not ids:
+            return {}
+        records = model.objects.filter(id__in=ids).in_bulk()
+        missing = ids - records.keys()
+        if missing:
+            missing_id = sorted(str(m) for m in missing)[0]
+            raise ValidationError(
+                {field_name: [f'Invalid pk "{missing_id}" - object does not exist.']}
+            )
+        return records
+
+    def _save_user_annotations(self, pending_annotations, profile):
+        # pending_annotations: [(point, existing_instance_or_None, annotation_data)]
+        if not pending_annotations:
+            return
+
+        parsed = []
+        benthic_attribute_ids = set()
+        growth_form_ids = set()
+        for point, instance, annotation_data in pending_annotations:
+            benthic_attribute = annotation_data.get("benthic_attribute")
+            if benthic_attribute in (None, ""):
+                raise ValidationError({"benthic_attribute": ["This field is required."]})
+            benthic_attribute_id = self._run_field(
+                serializers.UUIDField(), "benthic_attribute", benthic_attribute
+            )
+            benthic_attribute_ids.add(benthic_attribute_id)
+
+            growth_form_id = self._validate_growth_form_id(annotation_data)
+            if growth_form_id is not None:
+                growth_form_ids.add(growth_form_id)
+
+            is_confirmed = self._validate_boolean(
+                "is_confirmed", annotation_data.get("is_confirmed")
+            )
+            if instance is None and self._validate_boolean(
+                "is_machine_created", annotation_data.get("is_machine_created")
+            ):
+                raise ValidationError("Machine generated annotations can not be created.")
+
+            parsed.append((point, instance, benthic_attribute_id, growth_form_id, is_confirmed))
+
+        benthic_attributes = self._load_by_ids(
+            BenthicAttribute, "benthic_attribute", benthic_attribute_ids
+        )
+        growth_forms = self._load_by_ids(GrowthForm, "growth_form", growth_form_ids)
+
+        now = timezone.now()  # bulk_update skips auto_now
+        to_create = []
+        to_update = []
+        for point, instance, benthic_attribute_id, growth_form_id, is_confirmed in parsed:
+            benthic_attribute = benthic_attributes[benthic_attribute_id]
+            growth_form = growth_forms[growth_form_id] if growth_form_id else None
+            if instance is None:
+                to_create.append(
+                    Annotation(
+                        point=point,
+                        benthic_attribute=benthic_attribute,
+                        growth_form=growth_form,
+                        is_confirmed=is_confirmed,
+                        score=100,
+                        classifier=None,
+                        created_by=profile,
+                        updated_by=profile,
+                    )
+                )
+            else:
+                instance.benthic_attribute = benthic_attribute
+                instance.growth_form = growth_form
+                instance.is_confirmed = is_confirmed
+                instance.score = 100
+                instance.classifier = None
+                instance.updated_by = profile
+                instance.updated_on = now
+                to_update.append(instance)
+
+        if to_create:
+            Annotation.objects.bulk_create(to_create)
+        if to_update:
+            Annotation.objects.bulk_update(
+                to_update,
+                [
+                    "benthic_attribute",
+                    "growth_form",
+                    "is_confirmed",
+                    "score",
+                    "classifier",
+                    "updated_by",
+                    "updated_on",
+                ],
+            )
 
     def partial_update(self, request, pk, *args, **kwargs):
         data = request.data
@@ -370,28 +475,32 @@ class ImageViewSet(BaseProjectApiViewSet):
             serializer.is_valid(raise_exception=True)
 
             point_ids = [pnt.get("id") for pnt in points if pnt.get("id")]
-            points_by_id = {
-                str(pid): pnt
-                for pid, pnt in Point.objects.filter(image_id=pk, id__in=point_ids)
-                .in_bulk()
-                .items()
-            }
-            annotations_by_id = {
-                str(anno.id): anno for anno in Annotation.objects.filter(point_id__in=point_ids)
-            }
+            points_by_id = Point.objects.filter(image_id=pk, id__in=point_ids).in_bulk()
+            annotations_by_id = Annotation.objects.filter(point_id__in=point_ids).in_bulk()
             self._delete_stale_user_annotations(points, point_ids, annotations_by_id)
 
             to_confirm_ids = []
             to_unconfirm_ids = []
+            pending_user_annotations = []
+            seen_annotation_ids = set()
 
             for point_data in points:
                 point, annotations = self._get_validated_annotations(point_data, points_by_id)
                 self._check_only_one_confirmed_annotation(annotations)
 
                 for annotation_data in annotations:
-                    anno_instance = annotations_by_id.get(str(annotation_data.get("id")))
+                    anno_instance = annotations_by_id.get(to_uuid(annotation_data.get("id")))
                     if anno_instance is not None and anno_instance.point_id != point.id:
                         anno_instance = None
+
+                    # Edits are staged and saved in bulk, so a repeated id would let an
+                    # earlier entry win over a later one. Reject it instead.
+                    if anno_instance is not None:
+                        if anno_instance.id in seen_annotation_ids:
+                            raise ValidationError(
+                                f"Annotation ({anno_instance.id}) is listed more than once."
+                            )
+                        seen_annotation_ids.add(anno_instance.id)
 
                     if anno_instance is not None and anno_instance.is_machine_created:
                         new_confirmed = self._machine_annotation_confirmed_change(
@@ -408,12 +517,9 @@ class ImageViewSet(BaseProjectApiViewSet):
                     ):
                         continue
 
-                    anno_serializer = SaveAnnotationSerializer(
-                        instance=anno_instance, data=annotation_data, context=context
-                    )
-                    anno_serializer.is_valid(raise_exception=True)
-                    anno_serializer.save(point=point)
+                    pending_user_annotations.append((point, anno_instance, annotation_data))
 
+            self._save_user_annotations(pending_user_annotations, request.user.profile)
             self._save_machine_annotation_confirmations(to_confirm_ids, to_unconfirm_ids)
 
         updated_image_record = qs.get(id=pk)

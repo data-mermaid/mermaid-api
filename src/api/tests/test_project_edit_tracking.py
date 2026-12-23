@@ -34,7 +34,7 @@ def test_edit_transect_method(belt_fish_project, belt_fish1, profile1, profile1_
             BeltFishMethodSerializer,
             profile1,
             profile1_request,
-            belt_fish1.pk,
+            belt_fish1,
             FISHBELT_PROTOCOL,
         )
 

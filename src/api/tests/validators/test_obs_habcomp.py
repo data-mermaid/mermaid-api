@@ -68,6 +68,21 @@ def test_habcomp_invalid_score(valid_habitat_complexity_collect_record):
     assert result[1].code == ListScoreValidator.INVALID_SCORE
 
 
+def test_habcomp_uppercase_score_is_valid(valid_habitat_complexity_collect_record):
+    validator = ListScoreValidator(
+        observations_path="data.obs_habitat_complexities",
+        score_path="score",
+        name_prefix="score",
+        unique_identifier_label="observation_id",
+    )
+    record = CollectRecordSerializer(valid_habitat_complexity_collect_record).data
+    observation = record["data"]["obs_habitat_complexities"][0]
+    observation["score"] = str(observation["score"]).upper()
+
+    result = validator(record)
+    assert result[0].status == OK
+
+
 def _get_interval_sequence_validator():
     return IntervalSequenceValidator(
         len_surveyed_path="data.benthic_transect.len_surveyed",

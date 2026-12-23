@@ -2,7 +2,50 @@ from django.contrib.gis.db import models
 from django.utils.translation import gettext_lazy as _
 
 from sqltables import SQLTableArg, SQLTableManager
-from .base import BaseSQLModel, BaseSUSQLModel, project_where, sample_event_sql_template
+from ..protocols.bleachingqc import BLEACHINGQC_STATUS_KEYS
+from .base import (
+    BaseSQLModel,
+    BaseSUSQLModel,
+    bleaching_categories_sql,
+    bleaching_se_sql,
+    bleaching_su_columns_sql,
+    project_where,
+    sample_event_sql_template,
+)
+
+
+def _bleaching_percents_sql(obs_table):
+    sums = ",\n            ".join(
+        f"SUM({field}) AS status_{key}" for key, field in BLEACHINGQC_STATUS_KEYS
+    )
+    total = " + ".join(f"status_{key}" for key, _ in BLEACHINGQC_STATUS_KEYS)
+    percents = ", ".join(
+        f"'{key}', ROUND(100.0 * status_{key} / total, 2)" for key, _ in BLEACHINGQC_STATUS_KEYS
+    )
+    amounts = ", ".join(f"'{key}', status_{key}" for key, _ in BLEACHINGQC_STATUS_KEYS)
+    return f"""
+    bleaching_coral_counts AS (
+        SELECT pseudosu_id,
+            benthic_category AS coral_type,
+            {sums}
+        FROM {obs_table}
+        INNER JOIN pseudosu_su ON ({obs_table}.sample_unit_id = pseudosu_su.sample_unit_id)
+        WHERE benthic_category IN ({bleaching_categories_sql})
+        GROUP BY pseudosu_id, benthic_category
+    ),
+    bleaching_percents AS (
+        SELECT pseudosu_id,
+        jsonb_object_agg(coral_type, jsonb_build_object({percents})) AS percent_bleached,
+        jsonb_object_agg(coral_type, total) AS coral_totals,
+        jsonb_object_agg(coral_type, jsonb_build_object({amounts})) AS status_amounts
+        FROM (
+            SELECT *, {total} AS total
+            FROM bleaching_coral_counts
+        ) coral_counts
+        WHERE total > 0
+        GROUP BY pseudosu_id
+    )
+    """
 
 
 class BleachingQCColoniesBleachedObsSQLModel(BaseSUSQLModel):
@@ -342,7 +385,8 @@ class BleachingQCSUSQLModel(BaseSUSQLModel):
             ON lh.pseudosu_id = colony_count.pseudosu_id
             LEFT JOIN qbp ON lh.pseudosu_id = qbp.pseudosu_id
             GROUP BY lh.pseudosu_id
-        ) 
+        ),
+        {_bleaching_percents_sql('bleachingqc_colonies_bleached_obs')}
 
         SELECT NULL AS id,
         bleachingqc_su.pseudosu_id,
@@ -357,7 +401,7 @@ class BleachingQCSUSQLModel(BaseSUSQLModel):
         percent_80,
         percent_100,
         percent_dead,
-        percent_bleached,
+        bleachingqc_su.percent_bleached,
         quadrat_count,
         percent_hard_avg,
         percent_hard_sd,
@@ -365,7 +409,8 @@ class BleachingQCSUSQLModel(BaseSUSQLModel):
         percent_soft_sd,
         percent_algae_avg,
         percent_algae_sd,
-        percent_cover_life_histories
+        percent_cover_life_histories,
+        {bleaching_su_columns_sql('colonies')}
         FROM (
             SELECT pseudosu_id,
             jsonb_agg(DISTINCT pseudosu_su.sample_unit_id) AS sample_unit_ids,
@@ -375,35 +420,35 @@ class BleachingQCSUSQLModel(BaseSUSQLModel):
             SUM(count_normal + count_pale + count_20 + count_50 + count_80 + count_100 + count_dead) AS count_total,
 			ROUND(
 				100 * (SUM(count_normal)::decimal /
-				COALESCE(NULLIF(SUM(count_normal + count_pale + count_20 + count_50 + count_80 + count_100 + count_dead), 0), 1)
+				NULLIF(SUM(count_normal + count_pale + count_20 + count_50 + count_80 + count_100 + count_dead), 0)
 				), 1) AS percent_normal,
 			ROUND(
 				100 * (SUM(count_pale)::decimal /
-				COALESCE(NULLIF(SUM(count_normal + count_pale + count_20 + count_50 + count_80 + count_100 + count_dead), 0), 1)
+				NULLIF(SUM(count_normal + count_pale + count_20 + count_50 + count_80 + count_100 + count_dead), 0)
 				), 1) AS percent_pale,
 			ROUND(
 				100 * (SUM(count_20)::decimal /
-				COALESCE(NULLIF(SUM(count_normal + count_pale + count_20 + count_50 + count_80 + count_100 + count_dead), 0), 1)
+				NULLIF(SUM(count_normal + count_pale + count_20 + count_50 + count_80 + count_100 + count_dead), 0)
 				), 1) AS percent_20,
 			ROUND(
 				100 * (SUM(count_50)::decimal /
-				COALESCE(NULLIF(SUM(count_normal + count_pale + count_20 + count_50 + count_80 + count_100 + count_dead), 0), 1)
+				NULLIF(SUM(count_normal + count_pale + count_20 + count_50 + count_80 + count_100 + count_dead), 0)
 				), 1) AS percent_50,
 			ROUND(
 				100 * (SUM(count_80)::decimal /
-				COALESCE(NULLIF(SUM(count_normal + count_pale + count_20 + count_50 + count_80 + count_100 + count_dead), 0), 1)
+				NULLIF(SUM(count_normal + count_pale + count_20 + count_50 + count_80 + count_100 + count_dead), 0)
 				), 1) AS percent_80,
 			ROUND(
 				100 * (SUM(count_100)::decimal /
-				COALESCE(NULLIF(SUM(count_normal + count_pale + count_20 + count_50 + count_80 + count_100 + count_dead), 0), 1)
+				NULLIF(SUM(count_normal + count_pale + count_20 + count_50 + count_80 + count_100 + count_dead), 0)
 				), 1) AS percent_100,
 			ROUND(
 				100 * (SUM(count_dead)::decimal /
-				COALESCE(NULLIF(SUM(count_normal + count_pale + count_20 + count_50 + count_80 + count_100 + count_dead), 0), 1)
+				NULLIF(SUM(count_normal + count_pale + count_20 + count_50 + count_80 + count_100 + count_dead), 0)
 				), 1) AS percent_dead,
             ROUND(
                 100 * (SUM(count_20 + count_50 + count_80 + count_100 + count_dead)::decimal /
-				COALESCE(NULLIF(SUM(count_normal + count_pale + count_20 + count_50 + count_80 + count_100 + count_dead), 0), 1)
+				NULLIF(SUM(count_normal + count_pale + count_20 + count_50 + count_80 + count_100 + count_dead), 0)
 				), 1) AS percent_bleached
             
             FROM bleachingqc_colonies_bleached_obs
@@ -411,11 +456,12 @@ class BleachingQCSUSQLModel(BaseSUSQLModel):
             GROUP BY pseudosu_id,
             {_su_fields_qualified}
         ) bleachingqc_su
-        INNER JOIN life_histories_agg
+        LEFT JOIN life_histories_agg
         ON (bleachingqc_su.pseudosu_id = life_histories_agg.pseudosu_id)
         INNER JOIN bleachingqc_observers
             ON (bleachingqc_su.pseudosu_id = bleachingqc_observers.pseudosu_id)
         LEFT JOIN qbp ON bleachingqc_su.pseudosu_id = qbp.pseudosu_id
+        LEFT JOIN bleaching_percents ON bleachingqc_su.pseudosu_id = bleaching_percents.pseudosu_id
     """
 
     sql_args = dict(
@@ -437,14 +483,30 @@ class BleachingQCSUSQLModel(BaseSUSQLModel):
     quadrat_size = models.DecimalField(decimal_places=2, max_digits=6)
     count_genera = models.PositiveSmallIntegerField(default=0)
     count_total = models.PositiveSmallIntegerField(default=0)
-    percent_normal = models.DecimalField(max_digits=4, decimal_places=1, default=0)
-    percent_pale = models.DecimalField(max_digits=4, decimal_places=1, default=0)
-    percent_20 = models.DecimalField(max_digits=4, decimal_places=1, default=0)
-    percent_50 = models.DecimalField(max_digits=4, decimal_places=1, default=0)
-    percent_80 = models.DecimalField(max_digits=4, decimal_places=1, default=0)
-    percent_100 = models.DecimalField(max_digits=4, decimal_places=1, default=0)
-    percent_dead = models.DecimalField(max_digits=4, decimal_places=1, default=0)
-    percent_bleached = models.DecimalField(max_digits=4, decimal_places=1, default=0)
+    percent_normal = models.DecimalField(
+        max_digits=4, decimal_places=1, default=0, null=True, blank=True
+    )
+    percent_pale = models.DecimalField(
+        max_digits=4, decimal_places=1, default=0, null=True, blank=True
+    )
+    percent_20 = models.DecimalField(
+        max_digits=4, decimal_places=1, default=0, null=True, blank=True
+    )
+    percent_50 = models.DecimalField(
+        max_digits=4, decimal_places=1, default=0, null=True, blank=True
+    )
+    percent_80 = models.DecimalField(
+        max_digits=4, decimal_places=1, default=0, null=True, blank=True
+    )
+    percent_100 = models.DecimalField(
+        max_digits=4, decimal_places=1, default=0, null=True, blank=True
+    )
+    percent_dead = models.DecimalField(
+        max_digits=4, decimal_places=1, default=0, null=True, blank=True
+    )
+    percent_bleached = models.DecimalField(
+        max_digits=4, decimal_places=1, default=0, null=True, blank=True
+    )
     quadrat_count = models.PositiveSmallIntegerField(default=0)
     percent_hard_avg = models.DecimalField(max_digits=4, decimal_places=1, default=0)
     percent_hard_sd = models.DecimalField(
@@ -459,6 +521,11 @@ class BleachingQCSUSQLModel(BaseSUSQLModel):
         max_digits=4, decimal_places=1, default=0, null=True, blank=True
     )
     percent_cover_life_histories = models.JSONField(null=True, blank=True)
+    bleaching_hard_coral_colonies = models.PositiveIntegerField(null=True, blank=True)
+    bleaching_soft_coral_colonies = models.PositiveIntegerField(null=True, blank=True)
+    percent_bleached_hard_coral = models.JSONField(null=True, blank=True)
+    percent_bleached_soft_coral = models.JSONField(null=True, blank=True)
+    bleaching_status_amounts = models.JSONField(null=True, blank=True)  # internal: exact SE pooling
     data_policy_bleachingqc = models.CharField(max_length=50)
     pseudosu_id = models.UUIDField()
 
@@ -483,7 +550,8 @@ class BleachingQCSESQLModel(BaseSQLModel):
                 FROM bleachingqc_su
             ) AS su_observers
             GROUP BY sample_event_id
-        )
+        ),
+        {bleaching_se_sql('bleachingqc_su', 'colonies', include_bleaching_count=False)}
         SELECT bleachingqc_su.sample_event_id AS id,
         {_se_fields},
         data_policy_bleachingqc,
@@ -519,11 +587,18 @@ class BleachingQCSESQLModel(BaseSQLModel):
         ROUND(AVG(percent_algae_avg), 1) AS percent_algae_avg_avg,
         ROUND(STDDEV(percent_algae_avg), 1) AS percent_algae_avg_sd,
         percent_cover_life_histories_avg,
-        percent_cover_life_histories_sd
+        percent_cover_life_histories_sd,
+        se_bleaching.bleaching_hard_coral_sample_unit_count,
+        se_bleaching.bleaching_soft_coral_sample_unit_count,
+        se_bleaching.bleaching_hard_coral_colonies,
+        se_bleaching.bleaching_soft_coral_colonies,
+        se_bleaching.percent_bleached_hard_coral,
+        se_bleaching.percent_bleached_soft_coral
 
         FROM bleachingqc_su
         INNER JOIN se_observers ON (bleachingqc_su.sample_event_id = se_observers.sample_event_id)
-        INNER JOIN (
+        LEFT JOIN se_bleaching ON (bleachingqc_su.sample_event_id = se_bleaching.sample_event_id)
+        LEFT JOIN (
             SELECT sample_event_id,
             jsonb_object_agg(bleachingqc_su_lh.name, ROUND(proportion_avg :: numeric, 2)) AS percent_cover_life_histories_avg,
             jsonb_object_agg(bleachingqc_su_lh.name, ROUND(proportion_sd :: numeric, 2)) AS percent_cover_life_histories_sd
@@ -544,7 +619,13 @@ class BleachingQCSESQLModel(BaseSQLModel):
         data_policy_bleachingqc,
         se_observers.observers,
         percent_cover_life_histories_avg,
-        percent_cover_life_histories_sd
+        percent_cover_life_histories_sd,
+        se_bleaching.bleaching_hard_coral_sample_unit_count,
+        se_bleaching.bleaching_soft_coral_sample_unit_count,
+        se_bleaching.bleaching_hard_coral_colonies,
+        se_bleaching.bleaching_soft_coral_colonies,
+        se_bleaching.percent_bleached_hard_coral,
+        se_bleaching.percent_bleached_soft_coral
     """
 
     sql_args = dict(
@@ -573,21 +654,33 @@ class BleachingQCSESQLModel(BaseSQLModel):
     count_total_sd = models.DecimalField(max_digits=5, decimal_places=1, blank=True, null=True)
     count_genera_avg = models.DecimalField(max_digits=4, decimal_places=1)
     count_genera_sd = models.DecimalField(max_digits=4, decimal_places=1, blank=True, null=True)
-    percent_normal_avg = models.DecimalField(max_digits=4, decimal_places=1)
+    percent_normal_avg = models.DecimalField(max_digits=4, decimal_places=1, null=True, blank=True)
     percent_normal_sd = models.DecimalField(max_digits=4, decimal_places=1, blank=True, null=True)
-    percent_pale_avg = models.DecimalField(max_digits=4, decimal_places=1)
+    percent_pale_avg = models.DecimalField(max_digits=4, decimal_places=1, null=True, blank=True)
     percent_pale_sd = models.DecimalField(max_digits=4, decimal_places=1, blank=True, null=True)
-    percent_20_avg = models.DecimalField(max_digits=4, decimal_places=1, default=0)
+    percent_20_avg = models.DecimalField(
+        max_digits=4, decimal_places=1, default=0, null=True, blank=True
+    )
     percent_20_sd = models.DecimalField(max_digits=4, decimal_places=1, blank=True, null=True)
-    percent_50_avg = models.DecimalField(max_digits=4, decimal_places=1, default=0)
+    percent_50_avg = models.DecimalField(
+        max_digits=4, decimal_places=1, default=0, null=True, blank=True
+    )
     percent_50_sd = models.DecimalField(max_digits=4, decimal_places=1, blank=True, null=True)
-    percent_80_avg = models.DecimalField(max_digits=4, decimal_places=1, default=0)
+    percent_80_avg = models.DecimalField(
+        max_digits=4, decimal_places=1, default=0, null=True, blank=True
+    )
     percent_80_sd = models.DecimalField(max_digits=4, decimal_places=1, blank=True, null=True)
-    percent_100_avg = models.DecimalField(max_digits=4, decimal_places=1, default=0)
+    percent_100_avg = models.DecimalField(
+        max_digits=4, decimal_places=1, default=0, null=True, blank=True
+    )
     percent_100_sd = models.DecimalField(max_digits=4, decimal_places=1, blank=True, null=True)
-    percent_dead_avg = models.DecimalField(max_digits=4, decimal_places=1, default=0)
+    percent_dead_avg = models.DecimalField(
+        max_digits=4, decimal_places=1, default=0, null=True, blank=True
+    )
     percent_dead_sd = models.DecimalField(max_digits=4, decimal_places=1, blank=True, null=True)
-    percent_bleached_avg = models.DecimalField(max_digits=4, decimal_places=1, default=0)
+    percent_bleached_avg = models.DecimalField(
+        max_digits=4, decimal_places=1, default=0, null=True, blank=True
+    )
     percent_bleached_sd = models.DecimalField(max_digits=4, decimal_places=1, blank=True, null=True)
     quadrat_count_avg = models.DecimalField(max_digits=4, decimal_places=1, null=True, blank=True)
     percent_hard_avg_avg = models.DecimalField(
@@ -606,6 +699,12 @@ class BleachingQCSESQLModel(BaseSQLModel):
     )
     percent_cover_life_histories_avg = models.JSONField(null=True, blank=True)
     percent_cover_life_histories_sd = models.JSONField(null=True, blank=True)
+    bleaching_hard_coral_sample_unit_count = models.PositiveSmallIntegerField(default=0)
+    bleaching_soft_coral_sample_unit_count = models.PositiveSmallIntegerField(default=0)
+    bleaching_hard_coral_colonies = models.PositiveIntegerField(null=True, blank=True)
+    bleaching_soft_coral_colonies = models.PositiveIntegerField(null=True, blank=True)
+    percent_bleached_hard_coral = models.JSONField(null=True, blank=True)
+    percent_bleached_soft_coral = models.JSONField(null=True, blank=True)
     data_policy_bleachingqc = models.CharField(max_length=50)
 
     class Meta:
