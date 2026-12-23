@@ -2,17 +2,20 @@ from django.contrib.gis.db.models import Extent
 from django.db.models import Count, Q
 from rest_framework import permissions, serializers, viewsets
 from rest_framework.decorators import action
-from rest_framework.exceptions import NotFound, ValidationError
+from rest_framework.exceptions import MethodNotAllowed, NotFound, ValidationError
 from rest_framework.response import Response
 
 from api.auth0_management import Auth0DatabaseAuthenticationAPI, Auth0Users
 from tools.models import MERMAIDFeature, UserMERMAIDFeature
 from ..models import Profile, ProjectProfile
-from ..utils import get_extent, normalize_email
+from ..utils import get_extent
 from .base import BaseAPISerializer
 
 
 class MeSerializer(BaseAPISerializer):
+    # BaseAPISerializer declares id explicitly, so Meta.read_only_fields can't make it
+    # read-only. Declare it here, or a PUT without an id mints a new default one.
+    id = serializers.UUIDField(read_only=True)
     picture = serializers.ReadOnlyField(source="picture_url")
     projects_bbox = serializers.SerializerMethodField()
     projects = serializers.SerializerMethodField()
@@ -37,15 +40,8 @@ class MeSerializer(BaseAPISerializer):
             "collect_state",
             "explore_state",
         ]
-        read_only_fields = ["id", "created_on", "updated_on", "full_name"]
-
-    def to_internal_value(self, data):
-        # Normalize before EmailField validation so pasted invisible characters
-        # never reach the DB or Auth0 user_metadata.
-        if "email" in data:
-            data = data.copy()
-            data["email"] = normalize_email(data["email"])
-        return super().to_internal_value(data)
+        # Email changes need a verified flow; never via this endpoint.
+        read_only_fields = ["id", "created_on", "updated_on", "full_name", "email"]
 
     def get_queryset(self, o):
         if not hasattr(self, "_projects_cache"):
@@ -135,6 +131,9 @@ class MeViewSet(viewsets.ModelViewSet):
 
         return Response(self.serializer_class(profile).data)
 
+    def create(self, request, *args, **kwargs):
+        raise MethodNotAllowed("POST")
+
     def _get_profile(self, request):
         user = request.user
         profile = user.profile
@@ -168,14 +167,13 @@ class MeViewSet(viewsets.ModelViewSet):
         if not me_serializer.is_valid():
             raise ValidationError(me_serializer.errors)
 
-        if any(k in request.data for k in ["email", "first_name", "last_name"]):
+        if any(k in request.data for k in ["first_name", "last_name"]):
             validated = me_serializer.validated_data
-            email = validated["email"] if "email" in validated else profile.email
             first_name = (
                 validated["first_name"] if "first_name" in validated else profile.first_name
             )
             last_name = validated["last_name"] if "last_name" in validated else profile.last_name
-            self._sync_auth0_metadata(profile, email, first_name, last_name)
+            self._sync_auth0_metadata(profile, profile.email, first_name, last_name)
 
         me_serializer.save()
         return Response(me_serializer.data)
