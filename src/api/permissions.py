@@ -10,6 +10,7 @@ from rest_framework.request import Request
 from .exceptions import check_uuid
 from .models import APIKey, CollectRecord, Project, ProjectProfile
 from .models.base import PROPOSED
+from .utils import normalize_uuid
 
 
 class AuthenticatedReadOnlyPermission(permissions.BasePermission):
@@ -190,7 +191,7 @@ def get_project_pk(request, view):
 
     if url_pk is not None:
         for body_pk in _body_project_pks(data):
-            if _canonical_pk(body_pk) != _canonical_pk(url_pk):
+            if normalize_uuid(body_pk) != normalize_uuid(url_pk):
                 raise PermissionDenied("Request body project does not match the URL project.")
         return url_pk
 
@@ -198,15 +199,6 @@ def get_project_pk(request, view):
     if isinstance(data, dict) and "project" in data:
         return data["project"]
     return None
-
-
-def _canonical_pk(pk):
-    """Compare projects by canonical UUID value so equivalent spellings
-    (e.g. uppercase) match; non-UUID values keep their raw form."""
-    try:
-        return str(uuid.UUID(str(pk)))
-    except (ValueError, TypeError, AttributeError):
-        return str(pk)
 
 
 def _body_project_pks(data):

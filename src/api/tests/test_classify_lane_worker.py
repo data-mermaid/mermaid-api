@@ -1,8 +1,11 @@
+import logging
+
 import pytest
 from django.test import override_settings
 
 from api.models import Annotation, ClassificationStatus, Image, Point
-from api.utils import classification, q
+from api.tests.fixtures.settings_overrides import STORAGE_SETTINGS
+from api.utils import classification, inference, q
 from api.utils.classification import _classify_image, classify_image_job
 from api.utils.inference import InferenceError, LambdaClassificationResult
 
@@ -174,6 +177,39 @@ def test_deleted_mid_invoke_is_not_a_processing_error(
         classification.logger.removeHandler(caplog.handler)
 
     assert "[classify.processing_error]" not in caplog.text
+    assert "was deleted during classification" in caplog.text
+
+
+@override_settings(**PINNED, **STORAGE_SETTINGS)
+def test_error_envelope_for_an_image_deleted_mid_invoke_logs_no_error(
+    monkeypatch, image, classifier_v2, caplog
+):
+    """The Lambda 404s on HeadObject when the image is deleted mid-run and returns a
+    processing_error envelope. That is expected, so nothing may reach Sentry at ERROR;
+    _classify_image owns the severity decision, not classify_via_lambda."""
+    envelope = {
+        "error_code": "processing_error",
+        "message": "An error occurred (404) when calling the HeadObject operation: Not Found",
+        "retryable": False,
+    }
+
+    def delete_then_return_envelope(payload):
+        Image.objects.filter(pk=image.pk).delete()
+        return envelope
+
+    monkeypatch.setattr(inference, "invoke_pyspacer", delete_then_return_envelope)
+
+    # "api" has propagate=False, so attach caplog to both loggers directly.
+    loggers = (inference.logger, classification.logger)
+    for lg in loggers:
+        lg.addHandler(caplog.handler)
+    try:
+        _classify_image(image.pk)
+    finally:
+        for lg in loggers:
+            lg.removeHandler(caplog.handler)
+
+    assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
     assert "was deleted during classification" in caplog.text
 
 

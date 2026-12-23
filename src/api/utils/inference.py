@@ -292,7 +292,7 @@ def classify_via_lambda(image, points) -> LambdaClassificationResult:
                 if served and served != CONTRACT_VERSION:
                     raise _contract_mismatch_error(served) from err
                 raise _wrap_validation_error("malformed error envelope", err) from err
-            logger.error(
+            logger.warning(
                 f"pyspacer inference error envelope for image {image.id}: "
                 f"error_code={envelope.error_code.value} traceparent={traceparent}",
                 extra={"traceparent": traceparent, "error_code": envelope.error_code.value},

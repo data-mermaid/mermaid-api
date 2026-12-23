@@ -10,6 +10,7 @@ from rest_framework.exceptions import (
 from rest_framework.response import Response
 
 from api import utils
+from api.models import CollectRecord
 from api.permissions import get_project, invalidate_project, invalidate_project_profile
 from api.resources import (
     benthic_attribute,
@@ -264,9 +265,9 @@ def _update_source_record(source_type, serializer, record, request, force=False)
     vw_request.query_params["show_hidden"] = "true"
 
     record_id = record.get("id")
-    # Pass the record's real method so method-specific guards fire, e.g. a COLLECTOR
-    # may not DELETE project-level records (card 2257, M2). A malformed id makes
-    # CollectRecordOwner raise ParseError; turn it into a 400 so the batch continues.
+    # Pass the record's real method so check_permissions' collect-record ownership
+    # branch fires for the write. A malformed id makes CollectRecordOwner raise
+    # ParseError; turn it into a 400 so the batch continues.
     try:
         permission_checks = check_permissions(
             vw_request, {source_type: record}, [source_type], method=get_request_method(record)
@@ -385,13 +386,14 @@ def check_permissions(request, data, source_types, method=False):
             permission_checks[source_type] = {"data": proj, "code": 403}
             continue
 
-        # For a collect-record update/delete, pass the record id so CollectRecordOwner
-        # runs. Without it the check carried no id and that permission returned True
-        # unconditionally, letting any member edit/delete another member's collect
-        # record (and a READONLY member write at all) (card 2257, H8).
-        if source_type == COLLECT_RECORDS_SOURCE_TYPE and method in ("PUT", "DELETE"):
+        # Pass the record id for a collect-record write so CollectRecordOwner runs;
+        # without it that permission returned True for any member (card 2257, H8). POST
+        # is included because create falls back to updating an existing row. Only set it
+        # when the row exists: a stale id must fall through to apply_changes' 404, not a
+        # 403 the webapp reads as "whole project not syncable".
+        if source_type == COLLECT_RECORDS_SOURCE_TYPE and method in ("POST", "PUT", "DELETE"):
             record_id = data[source_type].get("id")
-            if record_id is not None:
+            if utils.is_uuid(record_id) and CollectRecord.objects.filter(id=record_id).exists():
                 params["collect_record_id"] = record_id
 
         view_request = create_view_request(request, method=method, data=params)

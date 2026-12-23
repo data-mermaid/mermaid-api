@@ -63,6 +63,17 @@ class ObsColoniesBleached(BaseModel, JSONMixin):
         return _("%s%s") % (self.attribute.__str__(), gf)
 
 
+BLEACHINGQC_STATUS_KEYS = (
+    ("normal", "count_normal"),
+    ("pale", "count_pale"),
+    ("20", "count_20"),
+    ("50", "count_50"),
+    ("80", "count_80"),
+    ("100", "count_100"),
+    ("dead", "count_dead"),
+)
+
+
 class ObsQuadratBenthicPercent(BaseModel, JSONMixin):
     project_lookup = "bleachingquadratcollection__quadrat__sample_event__site__project"
 
