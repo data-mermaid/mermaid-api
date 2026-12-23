@@ -197,7 +197,11 @@ def ingest(
             if bulk_validation or bulk_submission:
                 record_ids = [str(r.pk) for r in new_records]
                 validation_output = validate_collect_records(
-                    profile, record_ids, serializer_class, validation_suppressants
+                    profile,
+                    record_ids,
+                    serializer_class,
+                    validation_suppressants,
+                    project_id=project_id,
                 )
                 output["validate"] = validation_output
                 statuses = [v.get("status") for v in validation_output.values()]
@@ -211,7 +215,13 @@ def ingest(
                 transaction.savepoint_commit(sid)
 
     if dry_run is False and bulk_submission and not is_bulk_invalid:
-        submit_output = submit_collect_records(profile, record_ids, validation_suppressants)
+        submit_output = submit_collect_records(
+            profile,
+            record_ids,
+            serializer_class,
+            validation_suppressants=validation_suppressants,
+            project_id=project_id,
+        )
         output["submit"] = submit_output
 
     return new_records, output
