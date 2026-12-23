@@ -15,7 +15,7 @@ from ..models import AuditRecord, ProjectProfile
 from ..notifications import notify_cr_owners_site_mr_deleted
 from ..permissions import ProjectDataAdminPermission, ProjectNotLockedWritePermission
 from ..signals.classification import post_edit
-from ..utils import get_protected_related_objects, is_uuid, truthy
+from ..utils import get_protected_related_objects, to_uuid, truthy
 from ..utils.duplicates import (
     NOT_UNIQUE_SITE_CODE,
     SIMILAR_NAME_CODE,
@@ -235,7 +235,7 @@ class SampleUnitMethodEditMixin:
         # so it is not assigned to someone who cannot resubmit it.
         owner_id = request.data.get("owner")
         owner_pp = None
-        if isinstance(owner_id, str) and is_uuid(owner_id):
+        if to_uuid(owner_id) is not None:
             owner_pp = (
                 ProjectProfile.objects.select_related("profile")
                 .filter(

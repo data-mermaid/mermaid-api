@@ -1,6 +1,7 @@
 import json
 from collections import defaultdict
 
+from ....utils import normalize_uuid
 from .base import ERROR, OK, WARN, BaseValidator, validate_list, validator_result
 
 
@@ -46,7 +47,13 @@ class AllEqualValidator(BaseValidator):
 
     def _to_json(self, d):
         self.ignore_keys = self.ignore_keys or []
-        return json.dumps({k: v for k, v in d.items() if k not in self.ignore_keys}, sort_keys=True)
+        # Only strings: normalize_uuid would turn 10 into "10" and make them compare equal.
+        values = {
+            k: normalize_uuid(v) if isinstance(v, str) else v
+            for k, v in d.items()
+            if k not in self.ignore_keys
+        }
+        return json.dumps(values, sort_keys=True)
 
     @validator_result
     def __call__(self, collect_record, **kwargs):
@@ -89,7 +96,7 @@ class DuplicateValidator(BaseValidator):
 
         for n, record in enumerate(records):
             vals = [
-                "" if (v := self.get_value(record, key_path)) is None else str(v).strip()
+                "" if (v := self.get_value(record, key_path)) is None else normalize_uuid(v).strip()
                 for key_path in self.key_paths
             ]
             if all(v in self.EMPTY_VALUES for v in vals):

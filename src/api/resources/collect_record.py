@@ -1,7 +1,6 @@
 import csv
 import json
 import logging
-import uuid
 
 from django.db import connection
 from django.db.models import Q
@@ -26,7 +25,7 @@ from ..permissions import (
     ProjectDataPermission,
 )
 from ..submission.utils import submit_collect_records, validate_collect_records
-from ..utils import truthy
+from ..utils import to_uuid, truthy
 from .base import BaseAPIFilterSet, BaseAPISerializer, BaseProjectApiViewSet
 from .mixins import CreateOrUpdateSerializerMixin
 
@@ -178,9 +177,8 @@ class CollectRecordViewSet(BaseProjectApiViewSet):
         if len(ids) == 0:
             return Response([])
 
-        try:
-            uuids = [uuid.UUID(pk) for pk in ids]
-        except (ValueError, TypeError):
+        uuids = [to_uuid(pk) for pk in ids]
+        if None in uuids:
             return Response("Invalid uuid", status=drf_status.HTTP_400_BAD_REQUEST)
 
         qs = self.get_queryset()

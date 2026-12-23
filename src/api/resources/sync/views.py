@@ -145,7 +145,7 @@ def _get_project(request, data, source_type):
 
     if projid:
         try:
-            if utils.is_uuid(projid) is True:
+            if utils.to_uuid(projid) is not None:
                 # get_project memoizes per-request (see permissions.cached_lookup)
                 # so repeated source types/records referencing the same project
                 # don't each re-query it.
@@ -398,7 +398,10 @@ def check_permissions(request, data, source_types, method=False):
         # 403 the webapp reads as "whole project not syncable".
         if source_type == COLLECT_RECORDS_SOURCE_TYPE and method in ("POST", "PUT", "DELETE"):
             record_id = data[source_type].get("id")
-            if utils.is_uuid(record_id) and CollectRecord.objects.filter(id=record_id).exists():
+            if (
+                utils.to_uuid(record_id) is not None
+                and CollectRecord.objects.filter(id=record_id).exists()
+            ):
                 params["collect_record_id"] = record_id
 
         view_request = create_view_request(request, method=method, data=params)

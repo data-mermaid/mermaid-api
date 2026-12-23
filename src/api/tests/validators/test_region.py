@@ -1,8 +1,8 @@
 import pytest
 
-from api.models import FishAttribute, FishFamily, FishGenus, FishSpecies
+from api.models import FishAttribute, FishFamily, FishGenus, FishSpecies, Region
 from api.resources.collect_record import CollectRecordSerializer
-from api.submission.validations import OK
+from api.submission.validations import OK, WARN
 from api.submission.validations.validators import RegionValidator
 
 
@@ -58,3 +58,23 @@ def test_region_validator_species_with_no_regions_does_not_crash(
 
     for result in results:
         assert result.status == OK
+
+
+def test_region_validator_uppercase_attribute_id(
+    valid_collect_record, fish_species_no_regions, region1
+):
+    # site1 is in region1, so a species found only in a distant region must still be flagged.
+    distant_region = Region.objects.create(
+        name="Distant region", geom="MULTIPOLYGON(((50 50,50 60,60 60,60 50,50 50)))"
+    )
+    fish_species_no_regions.regions.add(distant_region)
+    validator = _get_validator()
+    record = CollectRecordSerializer(instance=valid_collect_record).data
+    record["data"]["obs_belt_fishes"] = [
+        {"fish_attribute": str(fish_species_no_regions.pk).upper(), "size": 17.5, "count": 10}
+    ]
+
+    results = validator(record)
+
+    assert [r.status for r in results] == [WARN]
+    assert results[0].code == RegionValidator.NO_REGION_MATCH
