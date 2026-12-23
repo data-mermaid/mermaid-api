@@ -1,7 +1,6 @@
 import csv
 import json
 import logging
-import uuid
 
 from django.db import connection
 from django.db.models import Q
@@ -26,7 +25,7 @@ from ..permissions import (
     ProjectDataPermission,
 )
 from ..submission.utils import submit_collect_records, validate_collect_records
-from ..utils import truthy
+from ..utils import to_uuid, truthy
 from .base import BaseAPIFilterSet, BaseAPISerializer, BaseProjectApiViewSet
 from .mixins import CreateOrUpdateSerializerMixin
 
@@ -146,7 +145,9 @@ class CollectRecordViewSet(BaseProjectApiViewSet):
         record_ids = request.data.get("ids") or []
         profile = request.user.profile
         try:
-            output = validate_collect_records(profile, record_ids, CollectRecordSerializer)
+            output = validate_collect_records(
+                profile, record_ids, CollectRecordSerializer, project_id=project_pk
+            )
         except ValueError as err:
             raise ParseError(err) from err
 
@@ -162,7 +163,9 @@ class CollectRecordViewSet(BaseProjectApiViewSet):
         profile = request.user.profile
 
         try:
-            output = submit_collect_records(profile, record_ids, CollectRecordSerializer)
+            output = submit_collect_records(
+                profile, record_ids, CollectRecordSerializer, project_id=project_pk
+            )
         except ValueError as err:
             raise ParseError(err) from err
 
@@ -178,9 +181,8 @@ class CollectRecordViewSet(BaseProjectApiViewSet):
         if len(ids) == 0:
             return Response([])
 
-        try:
-            uuids = [uuid.UUID(pk) for pk in ids]
-        except (ValueError, TypeError):
+        uuids = [to_uuid(pk) for pk in ids]
+        if None in uuids:
             return Response("Invalid uuid", status=drf_status.HTTP_400_BAD_REQUEST)
 
         qs = self.get_queryset()
@@ -201,7 +203,13 @@ class CollectRecordViewSet(BaseProjectApiViewSet):
 
         return Response(dict(missing_ids=missing_ids))
 
-    @action(detail=False, methods=["POST"], permission_classes=[ProjectDataAdminPermission])
+    # ProjectDataPermission adds the locked-project write guard; ProjectDataAdminPermission
+    # keeps ingest admin-only. Without the former, a CSV import writes to a locked project.
+    @action(
+        detail=False,
+        methods=["POST"],
+        permission_classes=[ProjectDataPermission & ProjectDataAdminPermission],
+    )
     def ingest(self, request, project_pk, *args, **kwargs):
         supported_content_types = (
             "application/csv",

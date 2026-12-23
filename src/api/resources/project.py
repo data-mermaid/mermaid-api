@@ -42,6 +42,7 @@ from ..utils import (
     get_extent,
     get_subclasses,
     normalize_email,
+    to_uuid,
     truthy,
 )
 from ..utils.notification import suppress_all_notifications
@@ -386,7 +387,11 @@ class ProjectViewSet(BaseApiViewSet):
         )
         qs = annotate_num_sample_units(qs)
         user = self.request.user
-        show_all = "showall" in self.request.query_params
+        show_all = "showall" in self.request.query_params and self.request.method in (
+            "GET",
+            "HEAD",
+            "OPTIONS",
+        )
 
         if show_all is True:
             return qs.all()
@@ -563,7 +568,8 @@ class ProjectViewSet(BaseApiViewSet):
             if original_project_id and str(original_project_id).strip() != "":
                 check_uuid(original_project_id)
 
-            if str(original_project_id) == str(settings.DEMO_PROJECT_ID):
+            requested_id = to_uuid(original_project_id)
+            if requested_id is not None and requested_id == to_uuid(settings.DEMO_PROJECT_ID):
                 original_project = Project.objects.get(id=settings.DEMO_PROJECT_ID)
             else:
                 original_project = ProjectProfile.objects.get(
@@ -614,11 +620,23 @@ class ProjectViewSet(BaseApiViewSet):
         if qp_replace_obj_id is None:
             raise exceptions.ValidationError("'replace' is required", code=400)
 
+        # Validate before the broad except below so bad input is a 400, not a 500. A replace
+        # id in find would make replace_sampleunit_objs delete the replacement.
+        if not isinstance(qp_find_obj_ids, list):
+            raise exceptions.ValidationError("'find' must be a list", code=400)
+        check_uuid(qp_replace_obj_id)
+        for find_obj_id in qp_find_obj_ids:
+            check_uuid(find_obj_id)
+        if qp_replace_obj_id in qp_find_obj_ids:
+            raise exceptions.ValidationError(
+                f"'replace' {field} cannot also appear in 'find'", code=400
+            )
+
         profile = request.user.profile
         with transaction.atomic():
             sid = transaction.savepoint()
             try:
-                replace_obj = obj_cls.objects.get(id=qp_replace_obj_id)
+                replace_obj = obj_cls.objects.get(id=qp_replace_obj_id, project__id=project_id)
                 find_objs = obj_cls.objects.filter(id__in=qp_find_obj_ids, project__id=project_id)
                 results = replace_sampleunit_objs(find_objs, replace_obj, field, profile)
                 transaction.savepoint_commit(sid)

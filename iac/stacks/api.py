@@ -361,6 +361,10 @@ class ApiStack(Stack):
             linux_parameters=ecs.LinuxParameters(
                 self, "ApiLinuxParameters", init_process_enabled=True
             ),
+            # Longer than gunicorn's --graceful-timeout (240s, src/docker-entry.sh)
+            # so ECS doesn't SIGKILL the container while workers are still
+            # draining in-flight requests (slow image uploads) after SIGTERM.
+            stop_timeout=Duration.seconds(250),
             environment={**environment, "OTEL_SERVICE_NAME": f"mermaid-api-{config.env_id}"},
             secrets=self.api_secrets,
             logging=ecs.LogDrivers.aws_logs(

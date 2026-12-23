@@ -5,9 +5,11 @@ echo "Starting Django Migrations"
 python manage.py migrate --noinput
 
 # exec "$@"
+# graceful-timeout must stay below timeout: gthread doesn't heartbeat while draining
 exec opentelemetry-instrument gunicorn app.wsgi \
   --bind 0.0.0.0:8081 \
-  --timeout 120 \
+  --timeout 300 \
+  --graceful-timeout 240 \
   --workers 2 \
   --threads 4 \
   --worker-class gthread \
