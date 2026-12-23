@@ -2,7 +2,7 @@ from rest_framework.exceptions import ParseError
 
 from ....exceptions import check_uuid
 from ....models import BeltTransectWidth, FishAttribute
-from ....utils import calc_biomass_density, cast_float, cast_int
+from ....utils import calc_biomass_density, cast_float, cast_int, to_uuid
 from .base import OK, WARN, BaseValidator, validator_result
 
 
@@ -48,11 +48,9 @@ class BiomassValidator(BaseValidator):
         return OK
 
     def _get_fish_attribute_lookup(self, observations):
-        fishattribute_ids = [
-            o.get("fish_attribute") for o in observations if o.get("fish_attribute") is not None
-        ]
+        fishattribute_ids = {to_uuid(o.get("fish_attribute")) for o in observations} - {None}
         return {
-            str(fa.id): fa.get_biomass_constants()
+            fa.id: fa.get_biomass_constants()
             for fa in FishAttribute.objects.filter(id__in=fishattribute_ids).select_related(
                 "fishgrouping", "fishfamily", "fishgenus", "fishspecies"
             )
@@ -66,7 +64,7 @@ class BiomassValidator(BaseValidator):
         except AttributeError:
             width_val = None
 
-        fish_attribute = observation.get("fish_attribute")
+        fish_attribute = to_uuid(observation.get("fish_attribute"))
         constants = fish_attr_lookup.get(fish_attribute) or [None, None, None]
         return calc_biomass_density(count, size, len_surveyed, width_val, *constants)
 

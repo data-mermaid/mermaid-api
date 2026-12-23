@@ -106,7 +106,7 @@ def test_push_malformed_collect_record_id_fails_only_that_record(
 def test_push_non_string_collect_record_id_fails_only_that_record(
     db_setup, api_client1, project1, profile1
 ):
-    # A non-string id (e.g. 42) must not escape is_uuid as an AttributeError and
+    # A non-string id (e.g. 42) must not surface as an AttributeError and
     # abort the batch; it fails that one record like any other malformed id.
     payload = {
         "collect_records": [

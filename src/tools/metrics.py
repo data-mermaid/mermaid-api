@@ -1,8 +1,8 @@
 import re
-import uuid
 
 from api.models import AuthUser, Project
 from api.reports.formatters import MULTI_VALUE_SEPARATOR
+from api.utils import to_uuid
 
 SUMMARY_URL_SUFFIXES = (
     "/beltfishes/obstransectbeltfishes/",
@@ -77,11 +77,7 @@ def tag_event_type(log_event):
 def tag_project_id(log_event):
     path = log_event.event.get("path").split("/")
     project_id = path[3] if len(path) >= 4 else None
-    try:
-        uuid.UUID(project_id)
-        log_event.meta["project_id"] = project_id
-    except (ValueError, TypeError) as _:
-        log_event.meta["project_id"] = None
+    log_event.meta["project_id"] = project_id if to_uuid(project_id) else None
 
     return log_event
 

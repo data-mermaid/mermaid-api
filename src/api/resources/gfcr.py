@@ -16,6 +16,7 @@ from ..models import (
     RestrictedProjectSummarySampleEvent,
 )
 from ..permissions import AuthenticatedReadOnlyPermission, ProjectDataAdminPermission
+from ..utils import to_uuid
 from ..utils.project import (
     citation_retrieved_text,
     default_citation,
@@ -281,12 +282,11 @@ class IndicatorSetViewSet(BaseProjectApiViewSet):
     def _delete_stale_nested_data(self, fk_field_name, fk_id, nested_model, nested_data):
         if fk_id:
             filter_args = {fk_field_name: fk_id}
-            existing = {str(fs.pk): fs for fs in nested_model.objects.filter(**filter_args)}
-            submitted = {fs_record["id"] for fs_record in nested_data if "id" in fs_record}
+            submitted = {to_uuid(record.get("id")) for record in nested_data}
 
-            for fs_id in existing:
-                if fs_id not in submitted:
-                    existing[fs_id].delete()
+            for instance in nested_model.objects.filter(**filter_args):
+                if instance.pk not in submitted:
+                    instance.delete()
 
     def _pop_nested_data(self, record, nested_data_key):
         return record.pop(nested_data_key) if nested_data_key in record else []
@@ -333,7 +333,7 @@ class IndicatorSetViewSet(BaseProjectApiViewSet):
             fs_record["indicator_set"] = indicator_set.pk
             if "id" in fs_record:
                 fs_instance = GFCRFinanceSolution.objects.get_or_none(
-                    id=fs_record["id"], indicator_set__project=project_pk
+                    id=to_uuid(fs_record["id"]), indicator_set__project=project_pk
                 )
             else:
                 fs_instance = None
@@ -361,7 +361,7 @@ class IndicatorSetViewSet(BaseProjectApiViewSet):
                 investment_source_record["finance_solution"] = fin_sol_record.pk
                 if "id" in investment_source_record:
                     inv_src_instance = GFCRInvestmentSource.objects.get_or_none(
-                        id=investment_source_record["id"],
+                        id=to_uuid(investment_source_record["id"]),
                         finance_solution__indicator_set__project=project_pk,
                     )
                 else:
@@ -379,7 +379,8 @@ class IndicatorSetViewSet(BaseProjectApiViewSet):
                 revenue_record["finance_solution"] = fin_sol_record.pk
                 if "id" in revenue_record:
                     rev_instance = GFCRRevenue.objects.get_or_none(
-                        id=revenue_record["id"], finance_solution__indicator_set__project=project_pk
+                        id=to_uuid(revenue_record["id"]),
+                        finance_solution__indicator_set__project=project_pk,
                     )
                 else:
                     rev_instance = None

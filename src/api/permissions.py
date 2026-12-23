@@ -1,16 +1,15 @@
-import uuid
 from collections.abc import Callable
 from typing import Any
 
 from django.core.exceptions import ObjectDoesNotExist
 from rest_framework import permissions
-from rest_framework.exceptions import NotFound, ParseError, PermissionDenied
+from rest_framework.exceptions import NotFound, PermissionDenied
 from rest_framework.request import Request
 
 from .exceptions import check_uuid
 from .models import APIKey, CollectRecord, Project, ProjectProfile
 from .models.base import PROPOSED
-from .utils import normalize_uuid
+from .utils import normalize_uuid, to_uuid
 
 
 class AuthenticatedReadOnlyPermission(permissions.BasePermission):
@@ -64,7 +63,7 @@ def cached_lookup(
 
 def get_project(pk, request=None):
     pk = check_uuid(pk)
-    cache_key = uuid.UUID(str(pk))
+    cache_key = to_uuid(pk)
 
     def _load():
         try:
@@ -141,9 +140,8 @@ def invalidate_project(request, pk):
     cache = getattr(request, PROJECT_CACHE_ATTR, None)
     if cache is None:
         return
-    try:
-        cache_key = uuid.UUID(str(check_uuid(pk)))
-    except ParseError:
+    cache_key = to_uuid(pk)
+    if cache_key is None:
         return
     cache.pop(cache_key, None)
 
@@ -157,9 +155,8 @@ def invalidate_project_profile(request, project_pk, profile):
     cache = getattr(request, PROJECT_PROFILE_CACHE_ATTR, None)
     if cache is None or profile is None:
         return
-    try:
-        project_uuid = uuid.UUID(str(project_pk))
-    except ValueError:
+    project_uuid = to_uuid(project_pk)
+    if project_uuid is None:
         return
     cache.pop((project_uuid, profile.pk), None)
 

@@ -84,9 +84,9 @@ def test_to_bleaching_percents_display_labels():
         "pale",
         "partially bleached",
         "fully bleached",
-        "recent bleaching mortality",
+        "recently dead (bleaching)",
     ]
-    assert result["recent bleaching mortality"] == 5.0
+    assert result["recently dead (bleaching)"] == 5.0
     assert result["partially bleached"] is None
 
 
@@ -102,5 +102,5 @@ def test_bleaching_percents_display_column_headers():
         "Percent bleached hard coral: pale",
         "Percent bleached hard coral: partially bleached",
         "Percent bleached hard coral: fully bleached",
-        "Percent bleached hard coral: recent bleaching mortality",
+        "Percent bleached hard coral: recently dead (bleaching)",
     ]
