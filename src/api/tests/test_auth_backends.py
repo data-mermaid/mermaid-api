@@ -60,8 +60,6 @@ def _project_profile_revision_count(profile):
 def test_stale_refresh_with_unchanged_picture_skips_revision_fanout(
     token1, profile1, django_assert_num_queries
 ):
-    """The daily picture refresh must not save() the profile when nothing changed:
-    post_save would upsert one revision per ProjectProfile (incident #89)."""
     picture = "https://same.example/pic.png"
     stale = _stale_profile_in_projects(profile1, picture, num_projects=5)
     revisions_before = _project_profile_revision_count(profile1)
@@ -97,6 +95,17 @@ def test_stale_refresh_with_changed_picture_creates_revisions(token1, profile1):
     assert profile1.picture_url == "https://new.example/pic.png"
     assert (timezone.now() - profile1.updated_on).total_seconds() < 60
     assert _project_profile_revision_count(profile1) == 3
+
+
+def test_stale_refresh_without_picture_clears_picture(token1, profile1):
+    _stale_profile_in_projects(profile1, "https://old.example/pic.png", num_projects=1)
+
+    with patch("api.auth_backends.get_user_info", return_value={}):
+        JWTAuthentication().authenticate(_request(HTTP_AUTHORIZATION=f"Bearer {token1}"))
+
+    profile1.refresh_from_db()
+    assert profile1.picture_url is None
+    assert (timezone.now() - profile1.updated_on).total_seconds() < 60
 
 
 def test_stale_refresh_auth0_outage_skips_revision_fanout(profile1):

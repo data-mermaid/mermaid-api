@@ -148,12 +148,11 @@ class JWTAuthentication(BaseAuthentication):
                 # not 503 an already-authenticated user. Keep the cached profile.
                 try:
                     user_info = get_user_info(user_id)
-                    if user_info["picture"] != profile.picture_url:
-                        profile.picture_url = user_info["picture"]
+                    picture = user_info.get("picture")
+                    if picture != profile.picture_url:
+                        profile.picture_url = picture
                         profile.save()
                     else:
-                        # Nothing changed: bump the timestamp without save(), whose
-                        # post_save signal upserts a revision per ProjectProfile.
                         self._touch_profile(profile, now_datetime)
                 except exceptions.APIException:
                     # Bump updated_on so we don't re-enter (and re-fail) the refresh
@@ -237,7 +236,6 @@ class JWTAuthentication(BaseAuthentication):
     @staticmethod
     def _touch_profile(profile, now_datetime):
         """Bump updated_on only, skipping post_save and its revision fan-out."""
-
         Profile.objects.filter(pk=profile.pk).update(updated_on=now_datetime)
         profile.updated_on = now_datetime
 
