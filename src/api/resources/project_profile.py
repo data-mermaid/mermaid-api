@@ -2,7 +2,7 @@ from django.db import transaction
 from django.db.models import Count, OuterRef, Subquery
 from django.db.models.functions import Coalesce
 from rest_framework import permissions, serializers
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import PermissionDenied, ValidationError
 
 from ..models import CollectRecord, ProjectProfile
 from ..permissions import (
@@ -13,6 +13,19 @@ from ..permissions import (
     get_project_profile,
 )
 from .base import BaseAPIFilterSet, BaseAPISerializer, BaseProjectApiViewSet
+
+
+def can_remove_member(instance, user_profile, request):
+    """A non-admin may remove only their own project membership.
+
+    ProjectProfileMemberDeletePermission admits any member of an open project, so this rule
+    is what stops a collector or read-only member from removing another member. Called from
+    both the REST delete path and the sync-push delete path (apply_changes) so neither can
+    bypass it. Returns True if the acting user may remove ``instance``.
+    """
+    acting_pp = get_project_profile(instance.project, user_profile, request=request)
+    is_admin = acting_pp is not None and acting_pp.is_admin
+    return is_admin or instance.profile_id == user_profile.pk
 
 
 class ProjectProfileSerializer(BaseAPISerializer):
@@ -48,7 +61,7 @@ class ProjectProfileFilterSet(BaseAPIFilterSet):
         ]
 
 
-class ProjectProfileCollectorPermission(permissions.BasePermission):
+class ProjectProfileMemberDeletePermission(permissions.BasePermission):
     def has_permission(self, request, view):
         user = request.user
         if not user.is_authenticated:
@@ -61,7 +74,7 @@ class ProjectProfileCollectorPermission(permissions.BasePermission):
         pp = get_project_profile(project, user.profile, request=request)
         if pp is None:
             return False
-        return project.is_open and pp.is_collector
+        return project.is_open
 
 
 class ProjectProfileViewSet(BaseProjectApiViewSet):
@@ -86,7 +99,7 @@ class ProjectProfileViewSet(BaseProjectApiViewSet):
     )
     permission_classes = [
         ProjectDataReadOnlyPermission
-        | ProjectProfileCollectorPermission
+        | ProjectProfileMemberDeletePermission
         | ProjectDataAdminPermission
     ]
     filterset_class = ProjectProfileFilterSet
@@ -106,6 +119,9 @@ class ProjectProfileViewSet(BaseProjectApiViewSet):
             instance.__dict__.pop("collect_records_count", None)
 
     def perform_destroy(self, instance):
+        if not can_remove_member(instance, self.request.user.profile, self.request):
+            raise PermissionDenied("Only a project admin can remove another member.")
+
         with transaction.atomic():
             if instance.is_last_admin(for_update=True):
                 raise ValidationError(

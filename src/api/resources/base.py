@@ -47,6 +47,7 @@ from ..permissions import (
     cached_lookup,
     get_request_api_key,
 )
+from ..utils import to_uuid
 from ..utils.auth0utils import get_jwt_token, get_unverified_profile
 from ..utils.project import citation_retrieved_text
 from .mixins import MethodAuthenticationMixin, OrFilterSetMixin
@@ -689,7 +690,7 @@ class BaseProjectApiViewSet(BaseApiViewSet):
     permission_classes = [PROJECT_DATA_PERMISSION]
 
     def perform_update(self, serializer):
-        requested_project = uuid.UUID(check_uuid(self.request.data.get("project")))
+        requested_project = to_uuid(check_uuid(self.request.data.get("project")))
         existing_project = self.get_object().project.pk
         if requested_project != existing_project:
             raise ValidationError(
