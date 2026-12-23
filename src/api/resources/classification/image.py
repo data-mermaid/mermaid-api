@@ -27,7 +27,6 @@ from ...models import (
 from ...models.classification import get_image_bucket
 from ...permissions import ProjectNotLockedWritePermission, cached_lookup
 from ...utils import to_uuid, truthy
-
 from ...utils.classification import classify_image_job, create_classification_status
 from ..base import (
     PROJECT_DATA_PERMISSION,

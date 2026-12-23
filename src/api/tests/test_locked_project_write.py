@@ -278,7 +278,7 @@ def test_find_and_replace_blocked_when_replacement_in_locked_project(
     reef_zone1,
     reef_exposure1,
 ):
-    # URL project1 is open, but the replacement site lives in a LOCKED project.
+    # A replacement outside the URL project is rejected as nonexistent, locked or not.
     project2.status = Project.LOCKED
     project2.save()
     replacement = Site.objects.create(
@@ -294,7 +294,7 @@ def test_find_and_replace_blocked_when_replacement_in_locked_project(
     response = api_client1.put(
         url, {"find": [str(site1.pk)], "replace": str(replacement.pk)}, format="json"
     )
-    assert response.status_code == 403
+    assert response.status_code == 400
     assert Site.objects.filter(pk=site1.pk).exists()  # find source not deleted
 
 
