@@ -1,3 +1,4 @@
+import pytest
 from django.urls import reverse
 
 from api.models import Site
@@ -38,11 +39,12 @@ def test_find_replace_non_uuid_replace_is_400(api_client1, project1, site1):
     assert Site.objects.filter(pk=site1.pk).exists()
 
 
-def test_find_replace_replace_also_in_find_is_400(api_client1, project1, site1, site2):
+@pytest.mark.parametrize("spelling", [str, lambda pk: str(pk).upper()])
+def test_find_replace_replace_also_in_find_is_400(api_client1, project1, site1, site2, spelling):
     url = reverse("project-find-and-replace-sites", args=[str(project1.pk)])
     response = api_client1.put(
         url,
-        {"find": [str(site1.pk), str(site2.pk)], "replace": str(site1.pk)},
+        {"find": [str(site1.pk), str(site2.pk)], "replace": spelling(site1.pk)},
         format="json",
     )
     assert response.status_code == 400, response.content

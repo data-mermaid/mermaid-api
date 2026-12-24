@@ -624,9 +624,8 @@ class ProjectViewSet(BaseApiViewSet):
         # id in find would make replace_sampleunit_objs delete the replacement.
         if not isinstance(qp_find_obj_ids, list):
             raise exceptions.ValidationError("'find' must be a list", code=400)
-        check_uuid(qp_replace_obj_id)
-        for find_obj_id in qp_find_obj_ids:
-            check_uuid(find_obj_id)
+        qp_replace_obj_id = to_uuid(check_uuid(qp_replace_obj_id))
+        qp_find_obj_ids = [to_uuid(check_uuid(pk)) for pk in qp_find_obj_ids]
         if qp_replace_obj_id in qp_find_obj_ids:
             raise exceptions.ValidationError(
                 f"'replace' {field} cannot also appear in 'find'", code=400
