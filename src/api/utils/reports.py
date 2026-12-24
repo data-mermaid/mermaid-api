@@ -6,12 +6,12 @@ from django.conf import settings
 
 from ..mocks import MockRequest
 from ..models import SummaryCacheQueue
-from ..reports import attributes_report
+from ..reports import attributes_report, xl
 from ..reports.summary_report import create_protocol_report
 from . import create_iso_date_string, s3
 from .email import email_report
 from .q import submit_job
-from .summary_cache import wait_for_summary_cache
+from .summary_cache import SUMMARY_REPORT_VISIBILITY_TIMEOUT, wait_for_summary_cache
 
 SAMPLE_UNIT_METHOD_REPORT_TYPE = "summary_sample_unit_method"
 GFCR_REPORT_TYPE = "gfcr"
@@ -63,7 +63,7 @@ def create_sample_unit_method_summary_report_background(
         request=req,
         send_email=send_email,
         wait_for_cache=True,
-        visibility_timeout=180,
+        visibility_timeout=SUMMARY_REPORT_VISIBILITY_TIMEOUT,
     )
 
 
@@ -101,6 +101,7 @@ def create_sample_unit_method_summary_report(
         wb.save(output_path)
     except Exception as e:
         print(f"Error saving workbook: {e}")
+        xl.remove_temp_files(wb)
         shutil.rmtree(output_dir, ignore_errors=True)
         return None
 
