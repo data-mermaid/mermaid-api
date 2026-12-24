@@ -45,19 +45,19 @@ from ..utils import (
     to_uuid,
     truthy,
 )
+from ..utils.image_migration import get_project_image_ids
 from ..utils.notification import suppress_all_notifications
 from ..utils.project import (
     ImageCopyError,
     citation_retrieved_text,
-    collect_project_pqt_image_ids,
     copy_project_and_resources,
     create_collecting_summary,
     create_submitted_summary,
     default_citation,
-    delete_collected_pqt_images,
     delete_project,
     email_members_of_new_project,
     get_profiles,
+    queue_image_deletion,
     suggested_citation,
 )
 from ..utils.q import submit_job
@@ -501,11 +501,9 @@ class ProjectViewSet(BaseApiViewSet):
                 if existing_demo:
                     # Collect PQT image IDs before the cascade-delete removes the
                     # ObsBenthicPhotoQuadrat rows that link back to them.
-                    pqt_image_ids = collect_project_pqt_image_ids(existing_demo)
+                    pqt_image_ids = list(get_project_image_ids([existing_demo.pk]))
                     delete_instance_and_related_objects(existing_demo)
-                    # Now that ObsBenthicPhotoQuadrat rows are gone (PROTECT lifted),
-                    # delete the orphaned Image records and schedule S3 cleanup.
-                    delete_collected_pqt_images(pqt_image_ids)
+                    queue_image_deletion(pqt_image_ids)
 
             tries = 0
             profile = request.user.profile
@@ -624,9 +622,8 @@ class ProjectViewSet(BaseApiViewSet):
         # id in find would make replace_sampleunit_objs delete the replacement.
         if not isinstance(qp_find_obj_ids, list):
             raise exceptions.ValidationError("'find' must be a list", code=400)
-        check_uuid(qp_replace_obj_id)
-        for find_obj_id in qp_find_obj_ids:
-            check_uuid(find_obj_id)
+        qp_replace_obj_id = to_uuid(check_uuid(qp_replace_obj_id))
+        qp_find_obj_ids = [to_uuid(check_uuid(pk)) for pk in qp_find_obj_ids]
         if qp_replace_obj_id in qp_find_obj_ids:
             raise exceptions.ValidationError(
                 f"'replace' {field} cannot also appear in 'find'", code=400

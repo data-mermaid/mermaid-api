@@ -534,7 +534,12 @@ def _classify_image(image_record_id, num_points=None):
         if result.feature_vector_name:
             # A queryset update records exactly the key the Lambda wrote: no re-upload,
             # no get_available_name suffix, and no post_save re-checksum from S3.
-            Image.objects.filter(pk=image.pk).update(feature_vector_file=result.feature_vector_name)
+            updated = Image.objects.filter(pk=image.pk).update(
+                feature_vector_file=result.feature_vector_name
+            )
+            if not updated:
+                # Deleted mid-run: no row records this file, so nothing else will remove it.
+                image.get_storage().delete(result.feature_vector_name)
 
         create_classification_status(image, ClassificationStatus.COMPLETED)
     except Exception as err:

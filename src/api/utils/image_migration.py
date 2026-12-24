@@ -2,7 +2,12 @@ import logging
 
 from django.conf import settings
 
-from ..models import CollectRecord, Image, ObsBenthicPhotoQuadrat
+from ..models import (
+    BenthicPhotoQuadratTransect,
+    CollectRecord,
+    Image,
+    ObsBenthicPhotoQuadrat,
+)
 from ..models.classification import get_image_storage_config
 from . import s3 as s3_utils
 from .q import submit_job
@@ -12,26 +17,49 @@ logger = logging.getLogger(__name__)
 FILE_FIELDS = ("image", "thumbnail", "annotations_file", "feature_vector_file")
 
 
+def collect_record_image_ids(collect_record_ids):
+    return list(
+        Image.objects.filter(collect_record_id__in=collect_record_ids).values_list("id", flat=True)
+    )
+
+
+def _pqt_image_ids(transects):
+    obs_image_ids = ObsBenthicPhotoQuadrat.objects.filter(
+        benthic_photo_quadrat_transect__in=transects, image__isnull=False
+    ).values_list("image_id", flat=True)
+    # An image no observation uses is linked to its submitted sample unit only by this id.
+    su_image_ids = Image.objects.filter(
+        collect_record_id__in=transects.filter(collect_record_id__isnull=False).values(
+            "collect_record_id"
+        ),
+    ).values_list("id", flat=True)
+    return set(obs_image_ids) | set(su_image_ids)
+
+
+def collect_pqt_image_ids(transect):
+    """Return Image IDs linked to a submitted PQT sample unit.
+
+    When deleting the sample unit, call this first, while the linking rows still exist.
+    """
+    return list(_pqt_image_ids(BenthicPhotoQuadratTransect.objects.filter(pk=transect.pk)))
+
+
+def get_project_image_ids(project_ids):
+    """Return the set of Image IDs linked to the projects' collect records, PQT sample units
+    or observations.
+
+    When deleting a project, call this first, while the linking rows still exist.
+    """
+    transects = BenthicPhotoQuadratTransect.objects.filter(
+        **{f"{BenthicPhotoQuadratTransect.project_lookup}__in": project_ids}
+    )
+    collect_records = CollectRecord.objects.filter(project__in=project_ids)
+    # Collect records first, so that a submit between the queries can't hide its images.
+    return set(collect_record_image_ids(collect_records.values("id"))) | _pqt_image_ids(transects)
+
+
 def _get_project_images(project_id):
-    """Find all images for a project via both CollectRecord and ObsBenthicPhotoQuadrat paths."""
-    cr_image_ids = set(
-        Image.objects.filter(
-            collect_record_id__in=CollectRecord.objects.filter(project_id=project_id).values_list(
-                "id", flat=True
-            )
-        ).values_list("id", flat=True)
-    )
-
-    obs_image_ids = set(
-        ObsBenthicPhotoQuadrat.objects.filter(
-            **{f"{ObsBenthicPhotoQuadrat.project_lookup}": project_id}
-        )
-        .exclude(image__isnull=True)
-        .values_list("image_id", flat=True)
-    )
-
-    all_image_ids = cr_image_ids | obs_image_ids
-    return Image.objects.filter(id__in=all_image_ids)
+    return Image.objects.filter(id__in=get_project_image_ids([project_id]))
 
 
 def migrate_project_images(project_id, old_bucket, new_bucket, skip_delete=False):
