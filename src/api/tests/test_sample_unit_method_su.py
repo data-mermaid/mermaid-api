@@ -1,7 +1,9 @@
 import pytest
 from django.urls import reverse
 
+from api.models import SUPERUSER_APPROVED, BenthicAttribute, ObsBenthicPIT
 from api.tests.utils import get_csv_rows as _get_rows
+from api.utils.summary_cache import update_summary_cache
 
 
 def _call(client, token, url):
@@ -191,6 +193,40 @@ def test_benthicpit_su_view(
 
     if n != count:
         assert False, f"Wrong number of sample units, {n} should be {count}"
+
+
+def test_benthicpit_su_view_includes_other_in_percent_cover(
+    client,
+    db_setup,
+    project1,
+    token1,
+    benthic_pit_project,
+    benthic_pit1,
+    all_choices,
+    benthic_transect1,
+    ba_gf_lh1,
+):
+    # #1832: "Other" (abiotic) counts toward benthic PIT percent cover, but not toward
+    # life-history percentages. transect1 has 5 non-"Other" obs (interval_size 1); add a
+    # 6th "Other" obs so su_length = 6.
+    other = BenthicAttribute.objects.create(status=SUPERUSER_APPROVED, name="Other")
+    ObsBenthicPIT.objects.create(benthicpit=benthic_pit1, attribute=other, interval=6)
+
+    update_summary_cache(project1.pk, skip_cached_files=True)
+
+    url = reverse("benthicpitmethod-sampleunit-list", kwargs=dict(project_pk=project1.pk))
+    _, data, _ = _call(client, token1, url)
+
+    record = next(r for r in data if r["sample_unit_ids"][0] == str(benthic_transect1.pk))
+    pc = record["percent_cover_benthic_category"]
+    # Denominator now 6 (includes the Other interval): 1/6, 3/6, 1/6, 1/6.
+    assert pc["Other"] == 16.67
+    assert pc["Macroalgae"] == 16.67
+    assert pc["Hard coral"] == 50.0
+    assert pc["Rock"] == 16.67
+    # Life histories still exclude "Other" (denominator stays 5 non-Other obs), unchanged.
+    assert record["percent_cover_life_histories"]["generalist"] == 5.0
+    assert record["percent_cover_life_histories"]["weedy"] == 25.0
 
 
 def test_benthiclit_su_view(
