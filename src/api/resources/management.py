@@ -9,6 +9,7 @@ from ..exceptions import check_uuid
 from ..models import Management, Project
 from ..permissions import AuthenticatedReadOnlyPermission
 from ..utils import validate_max_year
+from ..utils.project import data_sharing_visible_q
 from .base import (
     BaseAPIFilterSet,
     BaseAPISerializer,
@@ -158,6 +159,10 @@ class ManagementFilterSet(BaseAPIFilterSet):
         project_id = value
         group_by = ",".join(['"{}"'.format(uf) for uf in unique_fields])  # noqa: UP032
 
+        # Group only the rows the caller may see, so a duplicate group's representative
+        # (agg_managements.ids)[1] is always a visible regime, never a hidden private copy.
+        visible_project_ids = [str(pk) for pk in queryset.values_list("project_id", flat=True)]
+
         sql = """
             "management".id::text IN (
                 SELECT id
@@ -183,6 +188,7 @@ class ManagementFilterSet(BaseAPIFilterSet):
                                     management_parties.management_id
                             ) AS mgmt_parties
                         ON (mgmt_parties.management_id = management.id)
+                        WHERE management.project_id::text = ANY(%s)
                         GROUP BY {}
                     ) AS agg_managements
                     WHERE
@@ -192,7 +198,9 @@ class ManagementFilterSet(BaseAPIFilterSet):
         """.format(group_by)  # noqa: UP032
 
         return queryset.alias(
-            _is_unique_management=RawSQL(sql, [project_id], output_field=BooleanField())
+            _is_unique_management=RawSQL(
+                sql, [visible_project_ids, project_id], output_field=BooleanField()
+            )
         ).filter(_is_unique_management=True)
 
     def filter_not_projects(self, queryset, name, value):
@@ -207,3 +215,7 @@ class ManagementViewSet(ProtectedResourceMixin, BaseApiViewSet):
     permission_classes = [AuthenticatedReadOnlyPermission]
     filterset_class = ManagementFilterSet
     search_fields = ["$name", "$name_secondary", "$project__name", "$est_year"]
+
+    def get_queryset(self):
+        profile = getattr(self.request.user, "profile", None)
+        return super().get_queryset().filter(data_sharing_visible_q(profile)).distinct()
