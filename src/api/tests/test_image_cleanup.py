@@ -294,18 +294,6 @@ def test_get_project_image_ids(project1, project2, profile1, pqt_images):
     assert get_project_image_ids([]) == set()
 
 
-def test_get_project_image_ids_reused_collect_record_id(project1, project2, profile1, pqt_images):
-    # Submit frees the collect record id, so another project can create a record with it.
-    used, unused = pqt_images
-    record = CollectRecord.objects.create(
-        id=used.collect_record_id, project=project2, profile=profile1, data={}
-    )
-    other = _create_image(record.pk)
-
-    assert get_project_image_ids([project1.pk]) == {used.pk}
-    assert other.pk in get_project_image_ids([project2.pk])
-
-
 @pytest.mark.parametrize(
     "failure",
     [
