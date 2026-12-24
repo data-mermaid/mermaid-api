@@ -627,7 +627,7 @@ class ProjectViewSet(BaseApiViewSet):
         check_uuid(qp_replace_obj_id)
         for find_obj_id in qp_find_obj_ids:
             check_uuid(find_obj_id)
-        if qp_replace_obj_id in qp_find_obj_ids:
+        if to_uuid(qp_replace_obj_id) in {to_uuid(find_obj_id) for find_obj_id in qp_find_obj_ids}:
             raise exceptions.ValidationError(
                 f"'replace' {field} cannot also appear in 'find'", code=400
             )

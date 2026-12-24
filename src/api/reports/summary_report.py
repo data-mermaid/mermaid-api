@@ -4,6 +4,11 @@ import io
 import itertools
 import logging
 from collections import defaultdict
+from dataclasses import dataclass, field
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from openpyxl import Workbook
 
 from ..exceptions import UnknownProtocolError
 from ..mocks import MockRequest
@@ -62,6 +67,8 @@ from . import xl
 logger = logging.getLogger(__name__)
 
 PROJECT_MEMBER = "project_member"
+# Data rows per project used to size columns; longer values further down are cut off visually
+WIDTH_SAMPLE_ROWS = 200
 
 
 # Mapping of protocols to their respective views and sheet names
@@ -230,13 +237,59 @@ def _align_rows(header, columns, rows):
         yield aligned
 
 
+@dataclass
+class _SpooledCSV:
+    path: Path
+    header: list[str] = field(default_factory=list)
+    num_rows: int = 0
+    widths: list[int] = field(default_factory=list)
+
+    def rows(self):
+        with open(self.path, encoding="utf-8", newline="") as f:
+            yield from csv.reader(f)
+
+
+def _spool_csv(rows, path):
+    """Save a CSV's data rows to path, so it can be read again without another query or
+    download, and keep its header and column widths."""
+    rows = iter(rows)
+    spooled = _SpooledCSV(path=path, header=next(rows, None) or [])
+    sample = []
+    with open(path, "w", encoding="utf-8", newline="") as f:
+        writer = csv.writer(f)
+        for row in rows:
+            writer.writerow(row)
+            if spooled.num_rows < WIDTH_SAMPLE_ROWS:
+                sample.append([xl.clean_cell(value) for value in row])
+            spooled.num_rows += 1
+    spooled.widths = xl.column_widths(sample)
+    return spooled
+
+
+def _sheet_header(spooled_csvs):
+    # A project without rows has unexpanded JSON column names, so its header is used only
+    # when no project has rows.
+    with_rows = [s for s in spooled_csvs if s.num_rows]
+    if with_rows:
+        return list(dict.fromkeys(itertools.chain.from_iterable(s.header for s in with_rows)))
+    return next((s.header for s in spooled_csvs if s.header), [])
+
+
+def _sheet_widths(header, spooled_csvs):
+    widths = dict(zip(header, xl.column_widths([header])))
+    for spooled in spooled_csvs:
+        for name, width in zip(spooled.header, spooled.widths):
+            widths[name] = max(widths[name], width)
+    return list(widths.values())
+
+
 @timing
 def create_protocol_report(request, project_ids, protocol):
     """
     Generic function to create a report for any protocol based on the provided mapping.
-    """
 
-    wb = xl.get_workbook(f"{protocol}_summary")
+    Returns a write-only workbook, which can be saved once.
+    """
 
     # Fetch the appropriate views and sheet names based on the protocol
     protocol_config = PROTOCOL_VIEW_MAPPING.get(protocol)
@@ -263,48 +316,44 @@ def create_protocol_report(request, project_ids, protocol):
             report_config[project_id]["views"] = []
             report_config[project_id]["sheet_names"] = []
 
-    # Metadata
     project_metadata = _get_project_metadata(project_ids, viewable_levels)
-    xl.write_data_to_sheet(wb, "Metadata", project_metadata, 1, 1)
-    xl.auto_size_columns(wb["Metadata"])
 
-    # Protocol data - stream each project directly to workbook. Some sheets' columns vary by
-    # project (e.g. fishbelt trophic groups and families), so align rows by column name.
-    sheet_columns = {sheet_name: {} for sheet_name in sheet_names}
-    next_rows = {sheet_name: 2 for sheet_name in sheet_names}
-    # A project without rows has unexpanded JSON column names, so its header is used only
-    # when no project has rows.
-    empty_headers = {}
+    wb = Workbook(write_only=True)
+    with TemporaryDirectory() as spool_dir:
+        # Write-only sheets can't be revised, so every project's columns must be known before
+        # writing. Some sheets' columns vary by project (e.g. fishbelt trophic groups and
+        # families), so rows are aligned by column name.
+        spooled = {sheet_name: [] for sheet_name in sheet_names}
+        for project_id in project_ids:
+            project_id = str(project_id)
+            config = report_config[project_id]
+            for n, (view, sheet_name) in enumerate(zip(config["views"], config["sheet_names"])):
+                path = Path(spool_dir) / f"{project_id}_{n}.csv"
+                rows = get_viewset_csv_content(view, project_id, request)
+                spooled[sheet_name].append(_spool_csv(rows, path))
 
-    for project_id in project_ids:
-        project_id = str(project_id)
-        config = report_config[project_id]
-        for view, sheet_name in zip(config["views"], config["sheet_names"]):
-            rows_iter = iter(get_viewset_csv_content(view, project_id, request))
-            header = next(rows_iter, None)
-            first_row = next(rows_iter, None)
-            if first_row is None:
-                if header:
-                    empty_headers.setdefault(sheet_name, header)
-                continue
-            columns = sheet_columns[sheet_name]
-            for name in header:
-                columns.setdefault(name, len(columns))
-            last_row, _ = xl.write_data_to_sheet(
-                workbook=wb,
-                sheet_name=sheet_name,
-                data=_align_rows(header, columns, itertools.chain([first_row], rows_iter)),
-                row=next_rows[sheet_name],
-                col=1,
+        headers = {sheet_name: _sheet_header(spooled[sheet_name]) for sheet_name in sheet_names}
+
+        try:
+            xl.write_only_sheet(
+                wb,
+                "Metadata",
+                project_metadata[0],
+                project_metadata[1:],
+                xl.column_widths(project_metadata),
             )
-            next_rows[sheet_name] = last_row + 1
 
-    for sheet_name in sheet_names:
-        header = list(sheet_columns[sheet_name]) or empty_headers.get(sheet_name)
-        if header:
-            xl.write_data_to_sheet(wb, sheet_name, [header], row=1, col=1)
-        if sheet_name in wb.sheetnames:
-            xl.auto_size_columns(wb[sheet_name])
+            for sheet_name in sheet_names:
+                header = headers[sheet_name]
+                columns = {name: n for n, name in enumerate(header)}
+                sources = [s for s in spooled[sheet_name] if s.num_rows]
+                rows = itertools.chain.from_iterable(
+                    _align_rows(s.header, columns, s.rows()) for s in sources
+                )
+                xl.write_only_sheet(wb, sheet_name, header, rows, _sheet_widths(header, sources))
+        except Exception:
+            xl.remove_temp_files(wb)
+            raise
 
     return wb
 

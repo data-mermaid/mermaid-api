@@ -305,10 +305,13 @@ def add_project_to_queue(project_id, skip_test_project=False):
         logger.exception(f"Failed to queue summary update for project {project_id}")
 
 
-# The report job uses a 180s SQS visibility timeout. Budget: SUMMARY_CACHE_MAX_WAIT
-# (80s) + report generation/S3/email (~30s typical, ~70s headroom for large projects).
+# The report job's SQS visibility timeout must outlast the whole job, or the message is
+# delivered again while the job is still running. Budget: SUMMARY_CACHE_MAX_WAIT (80s) +
+# report generation, S3 upload and email (~30s typical). In local tests, writing took ~6 min
+# per million rows, and generating CSVs that weren't cached ~12-18 min per million.
 SUMMARY_CACHE_POLL_INTERVAL = 5  # seconds
 SUMMARY_CACHE_MAX_WAIT = 80  # seconds
+SUMMARY_REPORT_VISIBILITY_TIMEOUT = 1800  # seconds
 
 
 def wait_for_summary_cache(project_ids):
