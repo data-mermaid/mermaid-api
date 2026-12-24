@@ -1,6 +1,7 @@
 import logging
 
 from django.conf import settings
+from django.db.models import Exists, OuterRef
 
 from ..models import (
     BenthicPhotoQuadratTransect,
@@ -28,10 +29,16 @@ def _pqt_image_ids(transects):
         benthic_photo_quadrat_transect__in=transects, image__isnull=False
     ).values_list("image_id", flat=True)
     # An image no observation uses is linked to its submitted sample unit only by this id.
-    collect_record_ids = transects.filter(collect_record_id__isnull=False).values(
-        "collect_record_id"
-    )
-    return set(obs_image_ids) | set(collect_record_image_ids(collect_record_ids))
+    # The id is client-supplied and free for reuse after submit, so an observation or a
+    # live collect record, possibly in another project, takes precedence as the owner.
+    su_image_ids = Image.objects.filter(
+        ~Exists(ObsBenthicPhotoQuadrat.objects.filter(image=OuterRef("pk"))),
+        ~Exists(CollectRecord.objects.filter(pk=OuterRef("collect_record_id"))),
+        collect_record_id__in=transects.filter(collect_record_id__isnull=False).values(
+            "collect_record_id"
+        ),
+    ).values_list("id", flat=True)
+    return set(obs_image_ids) | set(su_image_ids)
 
 
 def collect_pqt_image_ids(transect):

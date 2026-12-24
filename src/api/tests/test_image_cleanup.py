@@ -23,6 +23,7 @@ from api.models import (
 from api.utils.image_migration import get_project_image_ids
 from api.utils.project import (
     IMAGE_DELETION_BATCH_SIZE,
+    delete_collected_pqt_images,
     delete_project,
     queue_image_deletion,
 )
@@ -271,7 +272,7 @@ def test_queue_image_deletion_splits_large_batches(django_capture_on_commit_call
     ):
         queue_image_deletion(image_ids)
 
-    batches = [call.args[-1] for call in submit_job.call_args_list]
+    batches = [call.kwargs["candidate_ids"] for call in submit_job.call_args_list]
     assert batches == [image_ids[:-1], image_ids[-1:]]
     assert [call.kwargs["visibility_timeout"] for call in submit_job.call_args_list] == [
         IMAGE_DELETION_BATCH_SIZE,
@@ -291,6 +292,43 @@ def test_get_project_image_ids(project1, project2, profile1, pqt_images):
     assert get_project_image_ids([project2.pk]) == ids2
     assert get_project_image_ids({project1.pk, project2.pk}) == ids1 | ids2
     assert get_project_image_ids([]) == set()
+
+
+def test_get_project_image_ids_reused_collect_record_id(project1, project2, profile1, pqt_images):
+    # Submit frees the collect record id, so another project can create a record with it.
+    used, unused = pqt_images
+    record = CollectRecord.objects.create(
+        id=used.collect_record_id, project=project2, profile=profile1, data={}
+    )
+    other = _create_image(record.pk)
+
+    assert get_project_image_ids([project1.pk]) == {used.pk}
+    assert other.pk in get_project_image_ids([project2.pk])
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        {"side_effect": Exception("S3 down")},
+        {"side_effect": lambda bucket, keys, **kw: [{"Key": keys[0], "Message": "denied"}]},
+    ],
+)
+def test_failed_file_deletion_keeps_rows_for_retry(failure):
+    image = _create_image("11111111-1111-4111-8111-111111111111")
+    with (
+        override_settings(USE_S3_IMAGE_STORAGE=True),
+        patch("api.utils.project.s3_utils.delete_files", **failure) as delete_files,
+    ):
+        with pytest.raises(RuntimeError):
+            delete_collected_pqt_images([image.pk])
+        assert Image.objects.get(pk=image.pk).image.name == image.image.name
+
+        delete_files.side_effect = None
+        delete_files.return_value = []
+        delete_collected_pqt_images(candidate_ids=[image.pk])
+
+    assert _remaining([image]) == 0
+    assert {key.rsplit("/", 1)[-1] for key in delete_files.call_args.args[1]} == _files([image])
 
 
 def test_delete_orphaned_images_command(pqt_images):

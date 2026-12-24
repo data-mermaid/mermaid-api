@@ -54,10 +54,10 @@ from ..utils.project import (
     create_collecting_summary,
     create_submitted_summary,
     default_citation,
-    delete_collected_pqt_images,
     delete_project,
     email_members_of_new_project,
     get_profiles,
+    queue_image_deletion,
     suggested_citation,
 )
 from ..utils.q import submit_job
@@ -501,11 +501,9 @@ class ProjectViewSet(BaseApiViewSet):
                 if existing_demo:
                     # Collect PQT image IDs before the cascade-delete removes the
                     # ObsBenthicPhotoQuadrat rows that link back to them.
-                    pqt_image_ids = get_project_image_ids([existing_demo.pk])
+                    pqt_image_ids = list(get_project_image_ids([existing_demo.pk]))
                     delete_instance_and_related_objects(existing_demo)
-                    # Now that ObsBenthicPhotoQuadrat rows are gone (PROTECT lifted),
-                    # delete the orphaned Image records and schedule S3 cleanup.
-                    delete_collected_pqt_images(pqt_image_ids)
+                    queue_image_deletion(pqt_image_ids)
 
             tries = 0
             profile = request.user.profile

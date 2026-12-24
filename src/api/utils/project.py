@@ -94,7 +94,11 @@ def _generate_new_image_path(old_path, new_image_id):
 
 
 def _delete_image_files(items, context):
-    """Delete (storage_config, path) items with one client and batched requests per bucket."""
+    """Delete (storage_config, path) items with one client and batched requests per bucket.
+
+    Failures are logged, not raised. Returns the number of files not deleted.
+    """
+    num_failed = 0
     keys_by_target = defaultdict(list)
     for config, path in items:
         target = (config["bucket"], config["access_key"], config["secret_key"])
@@ -110,13 +114,16 @@ def _delete_image_files(items, context):
                 f"Failed to delete {len(keys)} S3 files from {bucket} during {context}",
                 exc_info=True,
             )
+            num_failed += len(keys)
             continue
+        num_failed += len(errors)
         for error in errors:
             logger.error(
                 f"Failed to delete S3 file {error.get('Key')} during {context}: "
                 f"{error.get('Message')}"
             )
         logger.info(f"Deleted {len(keys) - len(errors)} of {len(keys)} S3 files from {bucket}")
+    return num_failed
 
 
 class S3CopyTracker:
@@ -380,20 +387,21 @@ def orphaned_images():
 
 
 @transaction.atomic
-def delete_collected_pqt_images(image_ids):
-    """Delete the given Images that are no longer used and schedule file cleanup.
+def delete_collected_pqt_images(candidate_ids):
+    """Job: delete those of the given Images that are no longer used, with their files.
 
-    Call AFTER the linking rows are deleted: images still in use (see orphaned_images)
-    are kept.  File deletion is deferred to transaction.on_commit so that a DB rollback
-    never leaves Image rows pointing at missing files.
+    Files are deleted last, before the commit, and a failure raises: the rows are then
+    kept, so the redelivered job or the nightly delete_orphaned_images can try again.
+    Queue this with queue_image_deletion rather than calling it inside a larger
+    transaction, whose rollback would restore the rows without their files.
     """
-    if not image_ids:
-        return
-
     # Lock the rows to serialize against create_classification_status(); see
     # ImageViewSet.perform_destroy.
     images = list(
-        orphaned_images().filter(id__in=image_ids).order_by("id").select_for_update(of=("self",))
+        orphaned_images()
+        .filter(id__in=candidate_ids)
+        .order_by("id")
+        .select_for_update(of=("self",))
     )
     if not images:
         return
@@ -407,19 +415,21 @@ def delete_collected_pqt_images(image_ids):
                 cleanup_items.append((config, field_file.name))
 
     # Blank file fields before deleting so the post_delete signal
-    # (delete_images_on_model_delete) sees nothing to delete from storage.
-    # File cleanup is handled exclusively via transaction.on_commit below.
+    # (delete_images_on_model_delete) doesn't delete the files one by one.
     orphans = Image.objects.filter(id__in=[image.pk for image in images])
     orphans.update(image="", thumbnail="", feature_vector_file="", annotations_file="")
     orphans.delete()
 
     if settings.USE_S3_IMAGE_STORAGE:
-        transaction.on_commit(lambda: _delete_image_files(cleanup_items, "image deletion"))
+        num_failed = _delete_image_files(cleanup_items, "image deletion")
+        if num_failed:
+            raise RuntimeError(f"Failed to delete {num_failed} image files")
     else:
         # Local files: leave the bucket alone. A local DB restored from another
         # environment holds the names of that environment's files.
         storage = FileSystemStorage()
-        transaction.on_commit(lambda: [storage.delete(path) for _, path in cleanup_items])
+        for _, path in cleanup_items:
+            storage.delete(path)
 
 
 # Keeps each job's transaction short and its message well under the SQS size limit.
@@ -440,7 +450,10 @@ def queue_image_deletion(image_ids):
                 0,
                 True,
                 delete_collected_pqt_images,
-                batch,
+                # By keyword: during a deploy, a worker still on the previous version, which
+                # doesn't check that the images are unused, fails on the unknown argument
+                # and leaves the job for a new worker.
+                candidate_ids=batch,
                 # Allow a second per image, so a large batch isn't redelivered while running.
                 visibility_timeout=max(settings.SQS_MESSAGE_VISIBILITY, len(batch)),
             ),
@@ -1142,11 +1155,9 @@ def delete_project(pk):
             try:
                 # Collect PQT image IDs before the cascade-delete removes the
                 # ObsBenthicPhotoQuadrat rows that link back to them.
-                pqt_image_ids = get_project_image_ids([instance.pk])
+                pqt_image_ids = list(get_project_image_ids([instance.pk]))
                 delete_instance_and_related_objects(instance)
-                # Now that ObsBenthicPhotoQuadrat rows are gone (PROTECT lifted),
-                # delete the orphaned Image records and schedule S3 cleanup.
-                delete_collected_pqt_images(pqt_image_ids)
+                queue_image_deletion(pqt_image_ids)
                 transaction.savepoint_commit(sid)
                 print("project deleted")
             except Exception as err:

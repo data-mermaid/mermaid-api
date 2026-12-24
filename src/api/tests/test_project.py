@@ -481,6 +481,7 @@ def test_delete_demo_project_suppresses_notifications(project_profile1):
 
 def test_delete_project_cleans_up_pqt_images(
     db,
+    django_capture_on_commit_callbacks,
     project1,
     benthic_photo_quadrat_transect_project,
     obs_benthic_photo_quadrat1_1,
@@ -490,7 +491,7 @@ def test_delete_project_cleans_up_pqt_images(
     ObsBenthicPhotoQuadrat.image uses on_delete=PROTECT, and Image.collect_record_id is a
     plain UUID (no FK), so nothing cascades Image deletion automatically when the project's
     obs rows are removed. Regression test for the orphaned-image bug already fixed in
-    create_demo (see get_project_image_ids / delete_collected_pqt_images).
+    create_demo (see get_project_image_ids / queue_image_deletion).
     """
     pre_save.disconnect(pre_image_save, sender=Image)
     post_save.disconnect(post_save_classification_image, sender=Image)
@@ -510,7 +511,8 @@ def test_delete_project_cleans_up_pqt_images(
         obs_benthic_photo_quadrat1_1.save()
         image_id = test_image.id
 
-        delete_project(str(project1.pk))
+        with django_capture_on_commit_callbacks(execute=True):
+            delete_project(str(project1.pk))
     finally:
         pre_save.connect(pre_image_save, sender=Image)
         post_save.connect(post_save_classification_image, sender=Image)
