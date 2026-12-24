@@ -478,7 +478,7 @@ def _create_submitted_sample_unit_method_summary(model_cls, project):
     for site_id in summary:
         s = sorted(
             summary[site_id]["sample_unit_methods"][protocol],
-            key=lambda e: f'{e["label"]}:-:{e["sample_date"]}',
+            key=lambda e: f"{e['label']}:-:{e['sample_date']}",
         )
         summary[site_id]["sample_unit_methods"][protocol] = s
 
@@ -531,6 +531,13 @@ def create_collecting_summary(project):
     DEFAULT_OBSERVER_NAME = "unnamed observer"
     summary = {}
     collect_records = CollectRecord.objects.select_related("profile").filter(project=project)
+    # full_name can COUNT the profile's authusers (nameless profiles); once per profile
+    names = {}
+
+    def profile_name(profile):
+        if profile.pk not in names:
+            names[profile.pk] = profile.full_name
+        return names[profile.pk]
 
     site_ids = []
     mr_ids = []
@@ -580,7 +587,7 @@ def create_collecting_summary(project):
 
         if profile_id not in summary[site_id]["sample_unit_methods"][protocol]["profile_summary"]:
             summary[site_id]["sample_unit_methods"][protocol]["profile_summary"][profile_id] = {
-                "profile_name": profile.full_name,
+                "profile_name": profile_name(profile),
                 "collect_records": [],
             }
 
