@@ -1,11 +1,10 @@
 from django.core.management.base import BaseCommand
-from django.db.models import Exists, OuterRef
 
-from api.models import CollectRecord, Image, ObsBenthicPhotoQuadrat
+from api.utils.project import orphaned_images
 
 
 class Command(BaseCommand):
-    help = "Deletes orphaned Images (no matching CollectRecord and not referenced by ObsBenthicPhotoQuadrat)"
+    help = "Deletes orphaned Images (not used by any collect record, submitted sample unit or observation)"
 
     def add_arguments(self, parser):
         parser.add_argument(
@@ -18,14 +17,8 @@ class Command(BaseCommand):
         dry_run = options["dry_run"]
         self.stdout.write("Finding orphaned images...")
 
-        orphaned_images = Image.objects.annotate(
-            has_collect_record=Exists(
-                CollectRecord.objects.filter(id=OuterRef("collect_record_id"))
-            ),
-            is_used=Exists(ObsBenthicPhotoQuadrat.objects.filter(image=OuterRef("pk"))),
-        ).filter(has_collect_record=False, is_used=False)
-
-        count = orphaned_images.count()
+        images = orphaned_images()
+        count = images.count()
 
         if count == 0:
             self.stdout.write("No orphaned images found.")
@@ -33,11 +26,11 @@ class Command(BaseCommand):
 
         if dry_run:
             self.stdout.write(f"Dry run: {count} orphaned images would be deleted:")
-            for image in orphaned_images.iterator():
+            for image in images.iterator():
                 self.stdout.write(f"- Image ID: {image.id}, name: {image.name or 'Unnamed'}")
         else:
             self.stdout.write(f"Deleting {count} orphaned images...")
-            for image in orphaned_images.iterator():
+            for image in images.iterator():
                 self.stdout.write(
                     f"- Deleting image ID: {image.id}, name: {image.name or 'Unnamed'}"
                 )

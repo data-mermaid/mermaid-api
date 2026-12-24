@@ -1,8 +1,8 @@
 from django.conf import settings
 from django.core.management.base import BaseCommand
 
-from api.models import CollectRecord, Image, ObsBenthicPhotoQuadrat, Project
-from api.utils.image_migration import migrate_project_images
+from api.models import Image, Project
+from api.utils.image_migration import get_project_image_ids, migrate_project_images
 
 
 class Command(BaseCommand):
@@ -24,25 +24,6 @@ class Command(BaseCommand):
             action="store_true",
             help="When fixing, copy S3 files without deleting from the source bucket.",
         )
-
-    def _get_test_image_ids(self, test_project_ids):
-        cr_image_ids = set(
-            Image.objects.filter(
-                collect_record_id__in=CollectRecord.objects.filter(
-                    project_id__in=test_project_ids
-                ).values_list("id", flat=True)
-            ).values_list("id", flat=True)
-        )
-
-        obs_image_ids = set(
-            ObsBenthicPhotoQuadrat.objects.filter(
-                benthic_photo_quadrat_transect__quadrat_transect__sample_event__site__project_id__in=test_project_ids
-            )
-            .exclude(image__isnull=True)
-            .values_list("image_id", flat=True)
-        )
-
-        return cr_image_ids | obs_image_ids
 
     def _print_sample(self, queryset, expected_bucket, limit=20):
         sample = queryset[:limit].values_list("id", "name", "image_bucket")
@@ -77,7 +58,7 @@ class Command(BaseCommand):
         test_project_ids = set(
             Project.objects.filter(status=Project.TEST).values_list("id", flat=True)
         )
-        test_image_ids = self._get_test_image_ids(test_project_ids)
+        test_image_ids = get_project_image_ids(test_project_ids)
 
         self.stdout.write(f"Test projects: {len(test_project_ids)}")
         self.stdout.write(f"Test-project images: {len(test_image_ids)}")

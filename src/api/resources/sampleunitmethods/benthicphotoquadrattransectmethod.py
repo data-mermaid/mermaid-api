@@ -1,5 +1,6 @@
 from collections import defaultdict
 
+from django.db import transaction
 from django_filters import BaseInFilter, RangeFilter
 from rest_framework.serializers import ListSerializer, SerializerMethodField
 
@@ -27,6 +28,8 @@ from ...reports.formatters import (
     to_yesno,
 )
 from ...reports.report_serializer import ReportSerializer
+from ...utils.image_migration import collect_pqt_image_ids
+from ...utils.project import queue_image_deletion
 from ..base import (
     BaseAPISerializer,
     BaseProjectApiViewSet,
@@ -135,6 +138,12 @@ class BenthicPhotoQuadratTransectMethodView(SampleUnitMethodEditMixin, BaseProje
         if prefetches:
             qs = qs.prefetch_related(*prefetches)
         return qs
+
+    @transaction.atomic
+    def perform_destroy(self, instance):
+        image_ids = collect_pqt_image_ids(instance)
+        super().perform_destroy(instance)
+        queue_image_deletion(image_ids)
 
     def edit_sample_unit(self, request, instance, project_pk):
         # `instance` is already project-scoped by the edit action, so no second lookup.

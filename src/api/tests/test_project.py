@@ -490,7 +490,7 @@ def test_delete_project_cleans_up_pqt_images(
     ObsBenthicPhotoQuadrat.image uses on_delete=PROTECT, and Image.collect_record_id is a
     plain UUID (no FK), so nothing cascades Image deletion automatically when the project's
     obs rows are removed. Regression test for the orphaned-image bug already fixed in
-    create_demo (see collect_project_pqt_image_ids / delete_collected_pqt_images).
+    create_demo (see get_project_image_ids / delete_collected_pqt_images).
     """
     pre_save.disconnect(pre_image_save, sender=Image)
     post_save.disconnect(post_save_classification_image, sender=Image)

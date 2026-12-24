@@ -1,6 +1,8 @@
 import logging
 
 import pytest
+from django.core.files.base import ContentFile
+from django.core.files.storage import FileSystemStorage
 from django.test import override_settings
 
 from api.models import Annotation, ClassificationStatus, Image, Point
@@ -74,6 +76,29 @@ def test_records_the_feature_vector_name_the_lambda_wrote(
     _classify_image(image.pk)
 
     assert Image.objects.get(pk=image.pk).feature_vector_file.name == f"{image.id}_featurevector"
+
+
+@override_settings(**PINNED, **THRESHOLDS)
+def test_removes_the_feature_vector_of_an_image_deleted_mid_run(
+    monkeypatch, image, classifier_v2, benthic_attribute_1, tmp_path
+):
+    storage = FileSystemStorage(location=tmp_path)
+    name = f"{image.id}_featurevector"
+    monkeypatch.setattr(Image, "get_storage", lambda self: storage)
+
+    def fake_classify_via_lambda(image, points):
+        Image.objects.filter(pk=image.pk).delete()
+        storage.save(name, ContentFile(b"features"))
+        return LambdaClassificationResult(
+            point_predictions=[(1, 2, [(f"{benthic_attribute_1.pk}::", 0.9)])],
+            feature_vector_name=name,
+        )
+
+    monkeypatch.setattr(classification, "classify_via_lambda", fake_classify_via_lambda)
+
+    _classify_image(image.pk)
+
+    assert not storage.exists(name)
 
 
 @override_settings(**PINNED)

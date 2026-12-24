@@ -2,7 +2,7 @@ import csv
 import json
 import logging
 
-from django.db import connection
+from django.db import connection, transaction
 from django.db.models import Q
 from django.db.models.expressions import RawSQL
 from django_filters import rest_framework as filters
@@ -26,6 +26,8 @@ from ..permissions import (
 )
 from ..submission.utils import submit_collect_records, validate_collect_records
 from ..utils import to_uuid, truthy
+from ..utils.image_migration import collect_record_image_ids
+from ..utils.project import queue_image_deletion
 from .base import BaseAPIFilterSet, BaseAPISerializer, BaseProjectApiViewSet
 from .mixins import CreateOrUpdateSerializerMixin
 
@@ -134,6 +136,12 @@ class CollectRecordViewSet(BaseProjectApiViewSet):
         profile = user.profile
 
         return qs.filter(profile=profile)
+
+    @transaction.atomic
+    def perform_destroy(self, instance):
+        image_ids = collect_record_image_ids([instance.pk])
+        super().perform_destroy(instance)
+        queue_image_deletion(image_ids)
 
     @action(
         detail=False,

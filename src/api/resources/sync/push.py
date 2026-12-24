@@ -5,12 +5,13 @@ from django.db import transaction
 from django.db.models.deletion import ProtectedError
 from django.forms.models import model_to_dict
 
-from api.models import Project, ProjectProfile, Revision, SampleEvent
+from api.models import CollectRecord, Project, ProjectProfile, Revision, SampleEvent
 from api.resources.project_profile import can_remove_member
 from api.resources.sampleunitmethods.sample_unit_methods import SampleUnitMethodView
 from api.utils import normalize_uuid
 from api.utils.sample_unit_methods import get_project
-from ...utils.project import delete_project
+from ...utils.image_migration import collect_record_image_ids
+from ...utils.project import delete_project, queue_image_deletion
 from ...utils.q import submit_job
 from .utils import create_view_request
 
@@ -142,7 +143,11 @@ def apply_changes(request, serializer, record, force=False):
                         instance.updated_by = request.user.profile
                     except AttributeError:
                         pass
+                image_ids = []
+                if isinstance(instance, CollectRecord):
+                    image_ids = collect_record_image_ids([instance.pk])
                 instance.delete()
+                queue_image_deletion(image_ids)
 
         except ProtectedError as err:
             protected_objects = defaultdict(list)

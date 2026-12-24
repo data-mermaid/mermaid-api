@@ -45,11 +45,11 @@ from ..utils import (
     to_uuid,
     truthy,
 )
+from ..utils.image_migration import get_project_image_ids
 from ..utils.notification import suppress_all_notifications
 from ..utils.project import (
     ImageCopyError,
     citation_retrieved_text,
-    collect_project_pqt_image_ids,
     copy_project_and_resources,
     create_collecting_summary,
     create_submitted_summary,
@@ -501,7 +501,7 @@ class ProjectViewSet(BaseApiViewSet):
                 if existing_demo:
                     # Collect PQT image IDs before the cascade-delete removes the
                     # ObsBenthicPhotoQuadrat rows that link back to them.
-                    pqt_image_ids = collect_project_pqt_image_ids(existing_demo)
+                    pqt_image_ids = get_project_image_ids([existing_demo.pk])
                     delete_instance_and_related_objects(existing_demo)
                     # Now that ObsBenthicPhotoQuadrat rows are gone (PROTECT lifted),
                     # delete the orphaned Image records and schedule S3 cleanup.

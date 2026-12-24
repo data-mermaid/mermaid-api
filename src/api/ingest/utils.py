@@ -31,6 +31,8 @@ from api.models import (
 from api.resources.project_profile import ProjectProfileSerializer
 from api.submission.utils import submit_collect_records, validate_collect_records
 from api.submission.validations import ERROR, WARN
+from api.utils.image_migration import collect_record_image_ids
+from api.utils.project import queue_image_deletion
 
 
 class InvalidSchema(Exception):
@@ -114,7 +116,8 @@ def clear_collect_records(project, profile, protocol):
         WHERE 
             project_id='{project}' AND 
             profile_id='{profile}' AND 
-            data->>'protocol' = '{protocol}';
+            data->>'protocol' = '{protocol}'
+        RETURNING id;
         """.format(  # noqa: UP032
         table_name=CollectRecord.objects.model._meta.db_table,
         project=project,
@@ -123,7 +126,7 @@ def clear_collect_records(project, profile, protocol):
     )
     with connection.cursor() as cursor:
         cursor.execute(sql)
-        return cursor.rowcount
+        return [row[0] for row in cursor.fetchall()]
 
 
 def ingest(
@@ -182,6 +185,7 @@ def ingest(
     with transaction.atomic():
         sid = transaction.savepoint()
 
+        cleared_ids = []
         new_records = None
         successful_save = False
         try:
@@ -189,7 +193,7 @@ def ingest(
                 # Fetch ids to be deleted before deleting
                 # because it's being done in a thread and
                 # we want to avoid deleting new collect records.
-                clear_collect_records(project_id, profile_id, protocol)
+                cleared_ids = clear_collect_records(project_id, profile_id, protocol)
 
             new_records = s.save()
             successful_save = True
@@ -213,6 +217,9 @@ def ingest(
                 record_ids = []
             else:
                 transaction.savepoint_commit(sid)
+                # Only here: rolling back a manual savepoint (e.g. a dry run) does
+                # not discard on_commit callbacks.
+                queue_image_deletion(collect_record_image_ids(cleared_ids))
 
     if dry_run is False and bulk_submission and not is_bulk_invalid:
         submit_output = submit_collect_records(

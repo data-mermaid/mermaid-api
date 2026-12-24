@@ -7,11 +7,13 @@ import uuid
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import ExitStack
+from functools import partial
 
 import botocore.exceptions
 from django.conf import settings
+from django.core.files.storage import FileSystemStorage
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Exists, OuterRef, Q
 from django.utils import timezone
 
 from ..models import (
@@ -63,7 +65,9 @@ from . import (
 )
 from .classification import create_annotations_files_job
 from .email import emails_with_accounts, mermaid_email
+from .image_migration import get_project_image_ids
 from .notification import suppress_all_notifications
+from .q import submit_job
 
 logger = logging.getLogger(__name__)
 
@@ -357,33 +361,42 @@ def _copy_image_db(
     return new_image
 
 
-def collect_project_pqt_image_ids(project):
-    """Return Image IDs linked to a project's PQT observations.
+def orphaned_images():
+    """Images that no observation, collect record or submitted sample unit uses.
 
-    Call BEFORE deleting the project so the ObsBenthicPhotoQuadrat rows still exist.
+    Image.collect_record_id is a plain UUID that outlives its collect record: after submit
+    it matches BenthicPhotoQuadratTransect.collect_record_id instead. An image without
+    confirmed annotations has no observations, so that match is its only link.
     """
-    return list(
-        ObsBenthicPhotoQuadrat.objects.filter(
-            benthic_photo_quadrat_transect__quadrat_transect__sample_event__site__project=project,
-            image__isnull=False,
-        )
-        .values_list("image_id", flat=True)
-        .distinct()
+    return Image.objects.filter(
+        ~Exists(ObsBenthicPhotoQuadrat.objects.filter(image=OuterRef("pk"))),
+        ~Exists(CollectRecord.objects.filter(pk=OuterRef("collect_record_id"))),
+        ~Exists(
+            BenthicPhotoQuadratTransect.objects.filter(
+                collect_record_id=OuterRef("collect_record_id")
+            )
+        ),
     )
 
 
+@transaction.atomic
 def delete_collected_pqt_images(image_ids):
-    """Delete Image records and schedule S3 file cleanup.
+    """Delete the given Images that are no longer used and schedule file cleanup.
 
-    Call AFTER the project's cascade-delete has run (ObsBenthicPhotoQuadrat rows are
-    gone), so the PROTECT constraint on ObsBenthicPhotoQuadrat.image no longer blocks
-    Image deletion.  S3 file deletion is deferred to transaction.on_commit so that a
-    DB rollback never leaves S3 files permanently orphaned.
+    Call AFTER the linking rows are deleted: images still in use (see orphaned_images)
+    are kept.  File deletion is deferred to transaction.on_commit so that a DB rollback
+    never leaves Image rows pointing at missing files.
     """
     if not image_ids:
         return
 
-    images = list(Image.objects.filter(id__in=image_ids))
+    # Lock the rows to serialize against create_classification_status(); see
+    # ImageViewSet.perform_destroy.
+    images = list(
+        orphaned_images().filter(id__in=image_ids).order_by("id").select_for_update(of=("self",))
+    )
+    if not images:
+        return
 
     cleanup_items = []
     for image in images:
@@ -394,14 +407,45 @@ def delete_collected_pqt_images(image_ids):
                 cleanup_items.append((config, field_file.name))
 
     # Blank file fields before deleting so the post_delete signal
-    # (delete_images_on_model_delete) sees nothing to delete from S3.
-    # S3 cleanup is handled exclusively via transaction.on_commit below.
-    Image.objects.filter(id__in=image_ids).update(
-        image="", thumbnail="", feature_vector_file="", annotations_file=""
-    )
-    Image.objects.filter(id__in=image_ids).delete()
+    # (delete_images_on_model_delete) sees nothing to delete from storage.
+    # File cleanup is handled exclusively via transaction.on_commit below.
+    orphans = Image.objects.filter(id__in=[image.pk for image in images])
+    orphans.update(image="", thumbnail="", feature_vector_file="", annotations_file="")
+    orphans.delete()
 
-    transaction.on_commit(lambda: _delete_image_files(cleanup_items, "project deletion"))
+    if settings.USE_S3_IMAGE_STORAGE:
+        transaction.on_commit(lambda: _delete_image_files(cleanup_items, "image deletion"))
+    else:
+        # Local files: leave the bucket alone. A local DB restored from another
+        # environment holds the names of that environment's files.
+        storage = FileSystemStorage()
+        transaction.on_commit(lambda: [storage.delete(path) for _, path in cleanup_items])
+
+
+# Keeps each job's transaction short and its message well under the SQS size limit.
+IMAGE_DELETION_BATCH_SIZE = 500
+
+
+def queue_image_deletion(image_ids):
+    """Delete the given Images in jobs, once the current transaction commits.
+
+    Each image cascades to dozens of point/annotation rows that are archived one by one,
+    which is too slow for a request.
+    """
+    for start in range(0, len(image_ids), IMAGE_DELETION_BATCH_SIZE):
+        batch = image_ids[start : start + IMAGE_DELETION_BATCH_SIZE]
+        transaction.on_commit(
+            partial(
+                submit_job,
+                0,
+                True,
+                delete_collected_pqt_images,
+                batch,
+                # Allow a second per image, so a large batch isn't redelivered while running.
+                visibility_timeout=max(settings.SQS_MESSAGE_VISIBILITY, len(batch)),
+            ),
+            robust=True,
+        )
 
 
 def _get_sample_unit_method_label(sample_unit_method, sample_unit_name):
@@ -1098,7 +1142,7 @@ def delete_project(pk):
             try:
                 # Collect PQT image IDs before the cascade-delete removes the
                 # ObsBenthicPhotoQuadrat rows that link back to them.
-                pqt_image_ids = collect_project_pqt_image_ids(instance)
+                pqt_image_ids = get_project_image_ids([instance.pk])
                 delete_instance_and_related_objects(instance)
                 # Now that ObsBenthicPhotoQuadrat rows are gone (PROTECT lifted),
                 # delete the orphaned Image records and schedule S3 cleanup.
