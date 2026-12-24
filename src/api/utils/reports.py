@@ -95,8 +95,15 @@ def create_sample_unit_method_summary_report(
 
     # Unique directory per report: the file name is the same for every report of
     # this protocol created on a given day, and callers use it for the download name.
-    output_dir = Path(mkdtemp())
-    output_path = output_dir / f"{create_iso_date_string()}_{protocol}.xlsx"
+    file_name = f"{create_iso_date_string()}_{protocol}.xlsx"
+    try:
+        output_dir = Path(mkdtemp())
+    except Exception:
+        # Raised, unlike a failed save, so that a background job is retried
+        xl.remove_temp_files(wb)
+        raise
+
+    output_path = output_dir / file_name
     try:
         wb.save(output_path)
     except Exception as e:

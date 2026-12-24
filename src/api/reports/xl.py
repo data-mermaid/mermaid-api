@@ -1,5 +1,6 @@
 import os
 from collections.abc import Iterable, Sequence
+from contextlib import suppress
 from typing import Any
 
 from django.conf import settings
@@ -160,8 +161,18 @@ def write_only_sheet(
 
 def remove_temp_files(workbook: Workbook) -> None:
     """Delete the sheet files of a write-only workbook that was not saved. openpyxl keeps them
-    until the process exits, which a worker rarely does."""
+    until the process exits, which a worker rarely does.
+
+    Best-effort: it runs while another error is being handled, and must not replace it."""
     for ws in workbook.worksheets:
         writer = getattr(ws, "_writer", None)
-        if writer is not None and os.path.exists(writer.out):
+        if writer is None or not os.path.exists(writer.out):
+            continue
+        # A deleted file that is still open keeps its disk space. The row stream writes to the
+        # sheet stream, so close it first.
+        for stream in (ws._rows, writer.xf):
+            if stream is not None:
+                with suppress(Exception):
+                    stream.close()
+        with suppress(Exception):
             writer.cleanup()

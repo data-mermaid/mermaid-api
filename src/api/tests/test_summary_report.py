@@ -1,6 +1,7 @@
 import csv
 import gzip
 import io
+import os
 import tempfile
 from unittest.mock import MagicMock, patch
 
@@ -332,6 +333,61 @@ def test_failed_save_removes_temp_files(tmp_path, monkeypatch):
     ):
         assert create_sample_unit_method_summary_report(["p1"], "fishbelt") is None
 
+    assert list(tmp_path.iterdir()) == []
+
+
+def _open_files_in(directory):
+    paths = []
+    for fd in os.listdir("/proc/self/fd"):
+        try:
+            paths.append(os.readlink(f"/proc/self/fd/{fd}"))
+        except OSError:
+            pass  # the descriptor listdir itself used
+    return [path for path in paths if path.startswith(str(directory))]
+
+
+def _unsaved_workbook():
+    wb = Workbook(write_only=True)
+    for title in ("a", "b"):
+        xl.write_only_sheet(wb, title, ["Site"], [["x"]], [6])
+    return wb
+
+
+def test_failed_output_dir_removes_temp_files_and_raises(tmp_path, monkeypatch):
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    wb = _unsaved_workbook()
+
+    with (
+        patch("api.utils.reports.create_protocol_report", return_value=wb),
+        patch("api.utils.reports.mkdtemp", side_effect=OSError("full")),
+        pytest.raises(OSError, match="full"),
+    ):
+        create_sample_unit_method_summary_report(["p1"], "fishbelt")
+
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_remove_temp_files_closes_files_before_deleting(tmp_path, monkeypatch):
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    wb = _unsaved_workbook()
+    assert len(_open_files_in(tmp_path)) == 2
+
+    xl.remove_temp_files(wb)
+
+    # A deleted file that is still open would be listed as "<path> (deleted)"
+    assert _open_files_in(tmp_path) == []
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_remove_temp_files_continues_after_failed_close(tmp_path, monkeypatch):
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    wb = _unsaved_workbook()
+    first = wb.worksheets[0]
+    first._rows = MagicMock(close=MagicMock(side_effect=OSError("full")))
+
+    xl.remove_temp_files(wb)
+
+    assert _open_files_in(tmp_path) == []
     assert list(tmp_path.iterdir()) == []
 
 
