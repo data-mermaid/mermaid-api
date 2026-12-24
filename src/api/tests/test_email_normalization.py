@@ -178,3 +178,25 @@ def test_get_user_info_normalizes_email(mock_userinfo, _mock_mgmt):
     # metadata email that is only invisible chars falls back to ui.email
     ui.user_metadata = {"email": WJ}
     assert get_user_info("auth0|abc")["email"] == "auth0@test.com"
+
+
+@patch("api.utils.auth0utils.Auth0ManagementAPI")
+@patch("api.utils.auth0utils.Auth0UserInfo")
+def test_get_user_info_reports_identity_email_and_verified(mock_userinfo, _mock_mgmt):
+    from api.utils.auth0utils import get_user_info
+
+    ui = mock_userinfo.return_value.get_userinfo.return_value
+    ui.user_metadata = {"email": "meta@test.com"}
+    ui.email = "identity@test.com"
+    ui.email_verified = True
+    info = get_user_info("auth0|abc")
+    assert info["email"] == "meta@test.com"  # metadata precedence for the display email
+    assert info["identity_email"] == "identity@test.com"
+    assert info["email_verified"] is True
+
+    ui.email_verified = False
+    assert get_user_info("auth0|abc")["email_verified"] is False
+
+    # a missing / non-bool email_verified is treated as unverified (fail-closed)
+    del ui.email_verified
+    assert get_user_info("auth0|abc")["email_verified"] is False
