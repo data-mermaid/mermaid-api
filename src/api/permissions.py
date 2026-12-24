@@ -265,6 +265,16 @@ class ProjectDataAdminPermission(permissions.BasePermission):
         return pp.is_admin
 
 
+class ProjectNotLockedWritePermission(permissions.BasePermission):
+    """Writes require an open project; safe methods pass."""
+
+    def has_permission(self, request, view):
+        if request.method in permissions.SAFE_METHODS:
+            return True
+        project = get_project(get_project_pk(request, view), request=request)
+        return project.is_open
+
+
 class AttributeAuthenticatedUserPermission(permissions.BasePermission):
     def has_permission(self, request, view):
         user = request.user

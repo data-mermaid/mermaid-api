@@ -307,13 +307,18 @@ def _update_source_record(source_type, serializer, record, request, force=False)
             status_code = 409
             data = errors
         elif status_code in (401, 403):
-            # Return no record data: record_id is unscoped, so serializing it would
-            # leak another project's fields (e.g. email/role) on a denied cross-project push.
-            data = errors
+            # Keep the permission-check project data (id/name of the authorized project)
+            # so Collect's data.project_name works; do NOT serialize the record, whose id
+            # is unscoped and could leak another project's fields (email/role).
+            pass
         else:
             data = _get_serialized_record(viewset, profile_id, record_id)
 
         return {"status_code": status_code, "message": msg, "data": data}
+    except (PermissionDenied, NotAuthenticated) as err:
+        # e.g. a locked-project write refused in the serializer: that record's 403/401,
+        # not a 500. Pass the permission-check `data` so project_name reaches Collect.
+        return _error(err.status_code, err, data)
     except Exception as err:
         print(err)
         return _error(500, err)

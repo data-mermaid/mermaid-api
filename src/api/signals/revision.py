@@ -39,7 +39,11 @@ from ..resources.sync.views import (
     FISH_GROUPINGS_SOURCE_TYPE,
     FISH_SPECIES_SOURCE_TYPE,
 )
-from ..utils.related import defer_project_save, get_related_project
+from ..utils.related import (
+    defer_project_save,
+    get_related_project,
+    save_project_updated_on,
+)
 
 # ***************************************************************
 # NOTE: Database triggers exist to populate revisions
@@ -136,7 +140,7 @@ def deleted_collect_record_revisions(sender, instance, *args, **kwargs):
 def update_project_updated_on(sender, instance, *args, **kwargs):
     project = get_related_project(instance)
     if project is not None and not defer_project_save(project):
-        project.save()
+        save_project_updated_on(project)
 
 
 @receiver(post_save, sender=AuthUser)

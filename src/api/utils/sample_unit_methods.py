@@ -1,7 +1,7 @@
 import uuid
 
 from django.db import transaction
-from rest_framework.exceptions import NotFound
+from rest_framework.exceptions import NotFound, PermissionDenied
 
 from ..mocks import MockRequest
 from ..models import AuditRecord, Project
@@ -19,12 +19,10 @@ def get_project(obj, keys):
 def lock_project(instance):
     """
     Lock and return the project of `instance` (call inside transaction.atomic).
+    Refuses a locked project: the permission check ran before this row lock, so
+    a concurrent OPEN -> LOCKED could have committed in between.
 
-    Queue this instance with defer_project_save: the deferred save writes the
-    whole row, so it must hold the row lock from read to save, or it could
-    revert a project update that commits in between.
-
-    FOR NO KEY UPDATE still serializes full-row project saves, but unlike
+    FOR NO KEY UPDATE still serializes project saves, but unlike
     FOR UPDATE it doesn't block inserts/updates of rows with an FK to project
     (collect records, sites, project profiles...) while it is held.
 
@@ -34,7 +32,12 @@ def lock_project(instance):
     """
     keys = instance.project_lookup.split("__")
     project_id = getattr(get_project(instance, keys[:-1]), f"{keys[-1]}_id")
-    return Project.objects.select_for_update(no_key=True).get(pk=project_id)
+    project = Project.objects.select_for_update(no_key=True).get(pk=project_id)
+    if not project.is_open:
+        from ..resources.project import LOCKED_PROJECT_WRITE_MSG
+
+        raise PermissionDenied(LOCKED_PROJECT_WRITE_MSG)
+    return project
 
 
 def add_protected_data(instance, k, v):

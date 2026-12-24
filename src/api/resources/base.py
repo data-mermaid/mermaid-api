@@ -43,6 +43,7 @@ from ..permissions import (
     ProjectDataAdminPermission,
     ProjectDataCollectorPermission,
     ProjectDataReadOnlyPermission,
+    ProjectNotLockedWritePermission,
     UnauthenticatedReadOnlyPermission,
     cached_lookup,
     get_request_api_key,
@@ -679,9 +680,12 @@ class BaseAttributeApiViewSet(BaseApiViewSet):
         serializer.save(status=APPROVAL_STATUSES[-1][0])
 
 
+# Auth-checking permissions first: they reject an unauthenticated request before the
+# lock check runs get_project, so a write to an unknown vs existing project can't be told
+# apart by 404-vs-401.
 PROJECT_DATA_PERMISSION = (
     ProjectDataReadOnlyPermission | ProjectDataCollectorPermission | ProjectDataAdminPermission
-)
+) & ProjectNotLockedWritePermission
 
 
 class BaseProjectApiViewSet(BaseApiViewSet):

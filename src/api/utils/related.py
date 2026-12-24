@@ -24,7 +24,13 @@ def defer_project_updated_on():
     finally:
         _deferred_projects.reset(token)
     for project in projects.values():
-        project.save()
+        save_project_updated_on(project)
+
+
+def save_project_updated_on(project):
+    """Bump only the timestamp: `project` may be stale, and a full-row save could revert a
+    concurrent change, e.g. reopen a project that was just locked."""
+    project.save(update_fields=["updated_on"])
 
 
 def defer_project_save(project):

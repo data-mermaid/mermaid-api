@@ -4,6 +4,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 from django.conf import settings
 from django.core.mail import EmailMultiAlternatives
+from django.db import transaction
 from django.template.loader import render_to_string
 from django.utils import timezone
 from maintenance_mode.core import get_maintenance_mode
@@ -90,16 +91,21 @@ def mermaid_email(subject, template, to, context=None, from_email=None, reply_to
         to_emails = _to_in_dev_emails(to)
 
     if to_emails:
-        submit_job(
-            delay=0,
-            loggable=False,
-            callable=send_mermaid_email,
-            subject=subject,
-            template=template,
-            to=to_emails,
-            context=context,
-            from_email=from_email,
-            reply_to=reply_to,
+        # Copied because callers reuse and mutate their context dict.
+        context = dict(context) if context else context
+        # After commit, so a rolled-back write sends no email. Immediate outside a transaction.
+        transaction.on_commit(
+            lambda: submit_job(
+                delay=0,
+                loggable=False,
+                callable=send_mermaid_email,
+                subject=subject,
+                template=template,
+                to=to_emails,
+                context=context,
+                from_email=from_email,
+                reply_to=reply_to,
+            )
         )
 
 

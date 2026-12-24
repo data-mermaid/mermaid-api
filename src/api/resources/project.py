@@ -168,7 +168,19 @@ class ProjectSerializer(BaseProjectSerializer):
         pp.save()
         return p
 
+    @transaction.atomic
     def update(self, instance, validated_data):
+        # In the serializer so it covers REST and sync push. Re-read under a row lock so a
+        # concurrent lock (OPEN -> LOCKED) committed after get_object() is still seen here.
+        # Locking still works: the row is open while being locked; unlocking is a staff action.
+        loaded = instance
+        instance = Project.objects.select_for_update().get(pk=loaded.pk)
+        if not instance.is_open:
+            raise exceptions.PermissionDenied(LOCKED_PROJECT_WRITE_MSG)
+        # Keep the view queryset's annotations (num_sample_units, extent...) for the response.
+        for name, value in vars(loaded).items():
+            instance.__dict__.setdefault(name, value)
+
         request = self.context.get("request")
         profile = request.user.profile
 
@@ -313,6 +325,9 @@ def annotate_num_sample_units(qs):
     )
 
 
+LOCKED_PROJECT_WRITE_MSG = "This project is locked. Contact MERMAID support to unlock it."
+
+
 class ProjectViewSet(BaseApiViewSet):
     serializer_class = ProjectSerializer
     permission_classes = [
@@ -323,6 +338,16 @@ class ProjectViewSet(BaseApiViewSet):
     method_authentication_classes = {"GET": [AnonymousJWTAuthentication]}
     filterset_class = ProjectFilterSet
     search_fields = ["$name", "$sites__country__name"]
+
+    def _assert_project_not_locked(self, project_pk):
+        # For custom write actions that bypass ProjectSerializer.update. Call inside
+        # transaction.atomic: the row lock keeps the project open until the write commits.
+        # Skip a malformed pk (rejected downstream) so the lookup can't 500.
+        if to_uuid(project_pk) is None:
+            return
+        project = Project.objects.select_for_update(no_key=True).filter(pk=project_pk).first()
+        if project is not None and not project.is_open:
+            raise exceptions.PermissionDenied(LOCKED_PROJECT_WRITE_MSG)
 
     def get_queryset(self):
         site_table = Site._meta.db_table
@@ -402,6 +427,7 @@ class ProjectViewSet(BaseApiViewSet):
             profile = user.profile
             return qs.filter(profiles__profile=profile)
 
+    @transaction.atomic
     @action(
         detail=False,
         methods=["post"],
@@ -609,6 +635,7 @@ class ProjectViewSet(BaseApiViewSet):
             print(err)
             raise exceptions.APIException(detail=f"[{type(err).__name__}] Copying project") from err
 
+    @transaction.atomic
     def _find_and_replace_objs(self, request, pk, obj_cls, field, *args, **kwargs):
         project_id = pk
         qp_find_obj_ids = request.data.get("find")
@@ -619,6 +646,8 @@ class ProjectViewSet(BaseApiViewSet):
 
         if qp_replace_obj_id is None:
             raise exceptions.ValidationError("'replace' is required", code=400)
+
+        self._assert_project_not_locked(project_id)
 
         # Validate before the broad except below so bad input is a 400, not a 500. A replace
         # id in find would make replace_sampleunit_objs delete the replacement.
@@ -668,13 +697,19 @@ class ProjectViewSet(BaseApiViewSet):
             logger.error(f"Profile {profile_id} does not exist in project {project_id}")
             raise exceptions.ValidationError(msg, code=400)
 
+    @transaction.atomic
     @action(detail=True, methods=["put"])
     def transfer_sample_units(self, request, pk, *args, **kwargs):
         try:
             project_id = check_uuid(pk)
-            project = Project.objects.get(pk=project_id)
+            # Row lock: keeps the project open until the transfer commits.
+            project = Project.objects.select_for_update(no_key=True).get(pk=project_id)
         except (exceptions.ParseError, Project.DoesNotExist):
             raise exceptions.ValidationError("Invalid or nonexistent project", code=400)
+
+        if not project.is_open:
+            raise exceptions.PermissionDenied(LOCKED_PROJECT_WRITE_MSG)
+
         qp_to_profile_id = request.data.get("to_profile")
         qp_from_profile_id = request.data.get("from_profile")
 
@@ -712,12 +747,16 @@ class ProjectViewSet(BaseApiViewSet):
             status=status.HTTP_202_ACCEPTED,
         )
 
+    @transaction.atomic
     @action(
         detail=True,
         methods=["post"],
         permission_classes=[ProjectDataAdminPermission],
     )
     def add_profile(self, request, pk, *args, **kwargs):
+        # Removing members and changing roles stay available on a locked project, but
+        # adding a member grants read access to private data, so that is blocked.
+        self._assert_project_not_locked(pk)
         email = normalize_email(request.data.get("email"))
         if not email:
             raise exceptions.ValidationError(detail={"email": "Email is required"})
